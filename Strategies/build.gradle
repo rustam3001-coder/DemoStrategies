@@ -11,13 +11,26 @@ java {
 }
 
 repositories {
+    // 1. Bookmap-Dateien NUR von Bookmap selbst laden (verhindert unnötige Anfragen an Maven Central)
+    maven {
+        url "https://bookmap.com"
+        content {
+            includeGroup "com.bookmap.api"
+            includeGroup "com.bookmap"
+        }
+    }
+    maven {
+        url "https://bookmap.com"
+        content {
+            includeGroup "com.bookmap.api"
+            includeGroup "com.bookmap"
+        }
+    }
+    // 2. Google Mirror für Maven Central (umgeht die HTTP 429 Blockade auf GitHub Actions)
+    maven {
+        url "https://googleapis.com"
+    }
     mavenCentral()
-    maven {
-        url "https://bookmap.com"
-    }
-    maven {
-        url "https://bookmap.com"
-    }
 }
 
 dependencies {
@@ -30,7 +43,6 @@ dependencies {
 sourceSets {
     main {
         java {
-            // Kompiliert ausschließlich deinen eigenen Zonen-Indikator und ignoriert die alten Bookmap-Demos
             include 'velox/api/layer1/addons/zones/**'
         }
     }
