@@ -463,7 +463,6 @@ public class ZonesAddon implements
         @Override
         public void mouseReleased(CanvasMouseEvent e) { dragging = null; }
 
-        @Override
         public List<JMenuItem> getMenuItems(CanvasMouseEvent e) {
             List<JMenuItem> items = new ArrayList<>();
             Zone z = hit(e);
