@@ -404,7 +404,7 @@ public class ZonesAddon implements
 
         private double dataX(CanvasMouseEvent e) {
             CompositeHorizontalCoordinate x = e.getX(RelativeDataHorizontalCoordinate.HORIZONTAL_DATA_ZERO, CoordinateRequestType.DATA);
-            return x.dataX;
+            return x.timeX;
         }
 
         private double dataY(CanvasMouseEvent e) {
@@ -479,7 +479,6 @@ public class ZonesAddon implements
             return items;
         }
 
-        @Override
         public void dispose() {
             KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keyDispatcher);
             for (CanvasIcon i : shown) canvas.removeShape(i);
