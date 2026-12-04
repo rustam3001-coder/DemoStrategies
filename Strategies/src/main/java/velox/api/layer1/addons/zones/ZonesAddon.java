@@ -145,11 +145,13 @@ public class ZonesAddon implements
 
     // ---------------------------------------------------------------- settings panel
 
+       // ---------------------------------------------------------------- settings panel
+
     @Override
     public StrategyPanel[] getCustomGuiFor(String alias, String name) {
         InstrumentState st = state(alias);
-        StrategyPanel panel = new StrategyPanel("Zones (" + alias + ")");
-        panel.setLayout(new java.awt.GridLayout(0, 2, 6, 4));
+        StrategyPanel panel = new StrategyPanel("Stop/Iceberg Zones");
+        panel.setLayout(new java.awt.GridBagLayout());
         ZoneSettings s = st.settings;
 
         JSpinner minSize = spinner(s.minEventSize, 1, 100000, 1);
@@ -160,7 +162,7 @@ public class ZonesAddon implements
         JSpinner atrLines = spinner(s.numAtrLines, 0, 6, 1);
         JSpinner atrPeriod = spinner(s.atrPeriod, 1, 200, 1);
         JSpinner maxZones = spinner(s.maxZones, 1, 500, 5);
-        JCheckBox info = new JCheckBox("Show info label", s.showInfoLabel);
+        JCheckBox info = new JCheckBox("Info-Label über Zone anzeigen", s.showInfoLabel);
 
         Runnable apply = () -> {
             ZoneSettings n = new ZoneSettings();
@@ -174,35 +176,59 @@ public class ZonesAddon implements
             n.maxZones = ((Number) maxZones.getValue()).intValue();
             n.showInfoLabel = info.isSelected();
             st.applySettings(n);
-                for (InstrumentState other : STATES.values()) {
-    if (other != st) other.applySettings(n);
-}
+            for (InstrumentState other : STATES.values()) {
+                if (other != st) other.applySettings(n);
+            }
         };
         for (JSpinner sp : new JSpinner[] {minSize, thr, dur, half, reset, atrLines, atrPeriod, maxZones}) {
             sp.addChangeListener(e -> apply.run());
         }
         info.addActionListener(e -> apply.run());
 
-        addRow(panel, "Min Event Size (contracts)", minSize);
-        addRow(panel, "Start Volume Threshold", thr);
-        addRow(panel, "Min Event Duration (s)", dur);
-        addRow(panel, "Decay Half-Life (s)", half);
-        addRow(panel, "Double-Spike Reset Ratio (%)", reset);
-        addRow(panel, "Number of ATR Lines", atrLines);
-        addRow(panel, "ATR Period (5-min candles)", atrPeriod);
-        addRow(panel, "Max Zones", maxZones);
-        panel.add(info);
+        int row = 0;
+        addRow(panel, row++, "Min Event Size (Kontrakte):", minSize);
+        addRow(panel, row++, "Start Volume Threshold:", thr);
+        addRow(panel, row++, "Min Event Duration (Sek.):", dur);
+        addRow(panel, row++, "Decay Half-Life (Sek.):", half);
+        addRow(panel, row++, "Double-Spike Reset Ratio (%):", reset);
+        addRow(panel, row++, "Number of ATR Lines:", atrLines);
+        addRow(panel, row++, "ATR Period (5-Min Kerzen):", atrPeriod);
+        addRow(panel, row++, "Max Zonen im Chart:", maxZones);
+
+        java.awt.GridBagConstraints gbc = new java.awt.GridBagConstraints();
+        gbc.gridx = 0;
+        gbc.gridy = row;
+        gbc.gridwidth = 2;
+        gbc.anchor = java.awt.GridBagConstraints.WEST;
+        gbc.insets = new java.awt.Insets(6, 4, 4, 4);
+        panel.add(info, gbc);
+
         return new StrategyPanel[] {panel};
     }
 
     private static JSpinner spinner(double v, double min, double max, double step) {
-        return new JSpinner(new SpinnerNumberModel(v, min, max, step));
+        JSpinner sp = new JSpinner(new SpinnerNumberModel(v, min, max, step));
+        sp.setPreferredSize(new java.awt.Dimension(85, 24));
+        return sp;
     }
 
-    private static void addRow(JPanel p, String label, JSpinner sp) {
-        p.add(new JLabel(label));
-        p.add(sp);
+    private static void addRow(JPanel p, int row, String label, JSpinner sp) {
+        java.awt.GridBagConstraints c1 = new java.awt.GridBagConstraints();
+        c1.gridx = 0;
+        c1.gridy = row;
+        c1.weightx = 1.0;
+        c1.anchor = java.awt.GridBagConstraints.WEST;
+        c1.insets = new java.awt.Insets(3, 4, 3, 8);
+        p.add(new JLabel(label), c1);
+
+        java.awt.GridBagConstraints c2 = new java.awt.GridBagConstraints();
+        c2.gridx = 1;
+        c2.gridy = row;
+        c2.anchor = java.awt.GridBagConstraints.EAST;
+        c2.insets = new java.awt.Insets(3, 4, 3, 4);
+        p.add(sp, c2);
     }
+
 
     // ---------------------------------------------------------------- painter
 
@@ -420,7 +446,8 @@ public class ZonesAddon implements
 
         private Zone hit(CanvasMouseEvent e) {
             double t = dataX(e), lvl = dataY(e);
-            long now = System.currentTimeMillis() * 1_000_000L;
+           long now = provider.getCurrentTime();
+
             double tol = timeWidth * 0.012; // ~edge grab tolerance
             List<Zone> zs = state(alias).store.snapshot();
             for (int i = zs.size() - 1; i >= 0; i--) { // newest on top
