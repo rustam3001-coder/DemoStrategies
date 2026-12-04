@@ -1,3 +1,4 @@
+groovy
 plugins {
     id 'java'
     id 'eclipse'
@@ -12,21 +13,21 @@ java {
 
 repositories {
     maven {
-        url = uri("https://maven." + "https://bookmap.com")
+        url = uri("https://" + "maven.bookmap" + ".com/maven2/releases/")
         content {
             includeGroup "com.bookmap.api"
             includeGroup "com.bookmap"
         }
     }
     maven {
-        url = uri("https://maven." + "https://bookmap.com")
+        url = uri("https://" + "maven.bookmap" + ".com/maven2/develop/")
         content {
             includeGroup "com.bookmap.api"
             includeGroup "com.bookmap"
         }
     }
     maven {
-        url = uri("https://maven-central." + "https://googleapis.com")
+        url = uri("https://" + "maven-central.storage-download.googleapis" + ".com/maven2/")
     }
     mavenCentral()
 }
