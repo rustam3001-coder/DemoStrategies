@@ -61,6 +61,9 @@ import velox.api.layer1.layers.strategies.interfaces.ScreenSpacePainterAdapter;
 import velox.api.layer1.layers.strategies.interfaces.ScreenSpacePainterFactory;
 import velox.api.layer1.messages.UserMessageLayersChainCreatedTargeted;
 import velox.api.layer1.messages.indicators.Layer1ApiUserMessageModifyScreenSpacePainter;
+import velox.api.layer1.messages.indicators.IndicatorColorInterface;
+import velox.api.layer1.messages.indicators.IndicatorColorScheme;
+import velox.api.layer1.messages.indicators.IndicatorLineStyle;
 import velox.api.layer1.messages.indicators.Layer1ApiUserMessageModifyIndicator;
 
 import velox.gui.StrategyPanel;
@@ -93,46 +96,69 @@ public class ZonesAddon implements
         ListenableHelper.addListeners(provider, this);
     }
 
-   private static InstrumentState state(String alias) {
-    String key = (alias == null || alias.isEmpty()) ? "DEFAULT" : alias;
-    return STATES.computeIfAbsent(key, InstrumentState::new);
-}
+    private static InstrumentState state(String alias) {
+        String key = (alias == null || alias.isEmpty()) ? "DEFAULT" : alias;
+        return STATES.computeIfAbsent(key, InstrumentState::new);
+    }
 
     // ---------------------------------------------------------------- lifecycle
 
- @Override
- public void onUserMessage(Object data) {
-     if (data instanceof UserMessageLayersChainCreatedTargeted) {
-         UserMessageLayersChainCreatedTargeted m = (UserMessageLayersChainCreatedTargeted) data;
-         if (m.targetClass == getClass() && !painterRegistered) {
-             painterRegistered = true;
-             provider.sendUserMessage(new Layer1ApiUserMessageModifyIndicator(
-                     ZonesAddon.class, USER_NAME, true));
-             provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
-                     .builder(ZonesAddon.class, USER_NAME)
-                     .setIsAdd(true)
-                     .setScreenSpacePainterFactory(this)
-                     .build());
-         }
-     }
- }
+    @Override
+    public void onUserMessage(Object data) {
+        if (data instanceof UserMessageLayersChainCreatedTargeted) {
+            UserMessageLayersChainCreatedTargeted m = (UserMessageLayersChainCreatedTargeted) data;
+            if (m.targetClass == getClass() && !painterRegistered) {
+                painterRegistered = true;
+                IndicatorColorScheme colorScheme = new IndicatorColorScheme() {
+                    @Override
+                    public ColorDescription[] getColors() {
+                        return new ColorDescription[] {
+                            new ColorDescription(ZonesAddon.class, "Zone Color", new Color(70, 140, 255), false)
+                        };
+                    }
+                    @Override
+                    public String getColorFor(Double price) {
+                        return "Zone Color";
+                    }
+                    @Override
+                    public ColorIntervalResponse getColorIntervalsList(double valueFrom, double valueTo) {
+                        return new ColorIntervalResponse(new String[] {"Zone Color"}, new double[] {});
+                    }
+                };
+                provider.sendUserMessage(Layer1ApiUserMessageModifyIndicator
+                        .builder(ZonesAddon.class, USER_NAME)
+                        .setIsAdd(true)
+                        .setIndicatorColorScheme(colorScheme)
+                        .setIndicatorLineStyle(IndicatorLineStyle.NONE)
+                        .build());
+                provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
+                        .builder(ZonesAddon.class, USER_NAME)
+                        .setIsAdd(true)
+                        .setScreenSpacePainterFactory(this)
+                        .build());
+            }
+        }
+    }
 
- @Override
- public void finish() {
-     if (painterRegistered) {
-         painterRegistered = false;
-         provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
-                 .builder(ZonesAddon.class, USER_NAME).setIsAdd(false).build());
-         provider.sendUserMessage(new Layer1ApiUserMessageModifyIndicator(
-                 ZonesAddon.class, USER_NAME, false));
-     }
- }
+    @Override
+    public void finish() {
+        if (painterRegistered) {
+            painterRegistered = false;
+            provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
+                    .builder(ZonesAddon.class, USER_NAME).setIsAdd(false).build());
+            provider.sendUserMessage(Layer1ApiUserMessageModifyIndicator
+                    .builder(ZonesAddon.class, USER_NAME)
+                    .setIsAdd(false)
+                    .build());
+        }
+    }
 
- @Override
- public void onInstrumentAdded(String alias, InstrumentInfo info) {
-     InstrumentState st = state(alias);
-     st.pips = info.pips;    // tick size in price units (e.g. 0.25 for NQ/ES)
- }
+    @Override
+    public void onInstrumentAdded(String alias, InstrumentInfo info) {
+        InstrumentState st = state(alias);
+        st.pips = info.pips;    // tick size in price units (e.g. 0.25 for NQ/ES)
+    }
+
 
  @Override
  public void onInstrumentRemoved(String alias) {
