@@ -232,19 +232,29 @@ public class ZonesAddon implements
 
         private Zone dragging; // zone whose right edge is being dragged
 
-        private KeyEventDispatcher keyDispatcher = e -> {
-            if (e.getID() == KeyEvent.KEY_PRESSED
-                    && (e.getKeyCode() == KeyEvent.VK_DELETE || e.getKeyCode() == KeyEvent.VK_BACK_SPACE)) {
-                if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent) {
-                    return false; // never eat keys meant for text fields
+        private final KeyEventDispatcher keyDispatcher;
+
+        ZonePainter(String alias, ScreenSpaceCanvas canvas) {
+            this.alias = alias;
+            this.canvas = canvas;
+            this.keyDispatcher = e -> {
+                if (e.getID() == KeyEvent.KEY_PRESSED
+                        && (e.getKeyCode() == KeyEvent.VK_DELETE || e.getKeyCode() == KeyEvent.VK_BACK_SPACE)) {
+                    if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent) {
+                        return false; // never eat keys meant for text fields
+                    }
+                    ZoneStore store = state(alias).store;
+                    long sel = store.getSelectedId();
+                    if (sel >= 0) {
+                        store.remove(sel);
+                        return true;
+                    }
                 }
-                ZoneStore store = state(this.alias).store;
-                long sel = store.getSelectedId();
-                if (sel >= 0) {
-                    store.remove(sel);
-                    return true;
-                }
-            }
+                return false;
+            };
+            canvas.addMouseListener(this);
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keyDispatcher);
+        }
             return false;
         };
 
