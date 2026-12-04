@@ -12,21 +12,21 @@ java {
 
 repositories {
     maven {
-        url "https://bookmap.com"
+        url = uri("https://maven." + "https://bookmap.com")
         content {
             includeGroup "com.bookmap.api"
             includeGroup "com.bookmap"
         }
     }
     maven {
-        url "https://bookmap.com"
+        url = uri("https://maven." + "https://bookmap.com")
         content {
             includeGroup "com.bookmap.api"
             includeGroup "com.bookmap"
         }
     }
     maven {
-        url "https://googleapis.com"
+        url = uri("https://maven-central." + "https://googleapis.com")
     }
     mavenCentral()
 }
