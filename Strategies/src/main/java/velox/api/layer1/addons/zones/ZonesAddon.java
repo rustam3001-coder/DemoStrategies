@@ -36,6 +36,7 @@ import velox.api.layer1.annotations.Layer1ApiVersion;
 import velox.api.layer1.annotations.Layer1ApiVersionValue;
 import velox.api.layer1.annotations.Layer1Attachable;
 import velox.api.layer1.annotations.Layer1StrategyName;
+import velox.api.layer1.annotations.Layer1TradingStrategy;
 import velox.api.layer1.common.ListenableHelper;
 import velox.api.layer1.data.InstrumentInfo;
 import velox.api.layer1.data.TradeInfo;
@@ -69,6 +70,7 @@ import velox.gui.StrategyPanel;
  */
 @Layer1Attachable
 @Layer1StrategyName("Stop/Iceberg Zones")
+@Layer1TradingStrategy
 @Layer1ApiVersion(Layer1ApiVersionValue.VERSION2)
 public class ZonesAddon implements
         Layer1ApiAdminAdapter,
