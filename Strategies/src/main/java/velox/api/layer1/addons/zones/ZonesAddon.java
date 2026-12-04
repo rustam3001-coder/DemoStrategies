@@ -232,13 +232,13 @@ public class ZonesAddon implements
 
         private Zone dragging; // zone whose right edge is being dragged
 
-        private final KeyEventDispatcher keyDispatcher = e -> {
+        private KeyEventDispatcher keyDispatcher = e -> {
             if (e.getID() == KeyEvent.KEY_PRESSED
                     && (e.getKeyCode() == KeyEvent.VK_DELETE || e.getKeyCode() == KeyEvent.VK_BACK_SPACE)) {
                 if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent) {
                     return false; // never eat keys meant for text fields
                 }
-                ZoneStore store = state(alias).store;
+                ZoneStore store = state(this.alias).store;
                 long sel = store.getSelectedId();
                 if (sel >= 0) {
                     store.remove(sel);
