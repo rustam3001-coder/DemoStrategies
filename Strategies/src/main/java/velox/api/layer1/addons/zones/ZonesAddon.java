@@ -61,6 +61,8 @@ import velox.api.layer1.layers.strategies.interfaces.ScreenSpacePainterAdapter;
 import velox.api.layer1.layers.strategies.interfaces.ScreenSpacePainterFactory;
 import velox.api.layer1.messages.UserMessageLayersChainCreatedTargeted;
 import velox.api.layer1.messages.indicators.Layer1ApiUserMessageModifyScreenSpacePainter;
+import velox.api.layer1.messages.indicators.Layer1ApiUserMessageModifyIndicator;
+
 import velox.gui.StrategyPanel;
 
 /**
@@ -98,50 +100,54 @@ public class ZonesAddon implements
 
     // ---------------------------------------------------------------- lifecycle
 
-    @Override
-    public void onUserMessage(Object data) {
-        if (data instanceof UserMessageLayersChainCreatedTargeted) {
-            UserMessageLayersChainCreatedTargeted m = (UserMessageLayersChainCreatedTargeted) data;
-            if (m.targetClass == getClass() && !painterRegistered) {
-                painterRegistered = true;
-                provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
-                        .builder(ZonesAddon.class, USER_NAME)
-                        .setIsAdd(true)
-                        .setScreenSpacePainterFactory(this)
-                        .build());
-            }
-        }
-    }
+ @Override
+ public void onUserMessage(Object data) {
+     if (data instanceof UserMessageLayersChainCreatedTargeted) {
+         UserMessageLayersChainCreatedTargeted m = (UserMessageLayersChainCreatedTargeted) data;
+         if (m.targetClass == getClass() && !painterRegistered) {
+             painterRegistered = true;
+             provider.sendUserMessage(new Layer1ApiUserMessageModifyIndicator(
+                     ZonesAddon.class, USER_NAME, true));
+             provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
+                     .builder(ZonesAddon.class, USER_NAME)
+                     .setIsAdd(true)
+                     .setScreenSpacePainterFactory(this)
+                     .build());
+         }
+     }
+ }
 
-    @Override
-    public void finish() {
-        if (painterRegistered) {
-            painterRegistered = false;
-            provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
-                    .builder(ZonesAddon.class, USER_NAME).setIsAdd(false).build());
-        }
-    }
+ @Override
+ public void finish() {
+     if (painterRegistered) {
+         painterRegistered = false;
+         provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
+                 .builder(ZonesAddon.class, USER_NAME).setIsAdd(false).build());
+         provider.sendUserMessage(new Layer1ApiUserMessageModifyIndicator(
+                 ZonesAddon.class, USER_NAME, false));
+     }
+ }
 
-    @Override
-    public void onInstrumentAdded(String alias, InstrumentInfo info) {
-        InstrumentState st = state(alias);
-        st.pips = info.pips;    // tick size in price units (e.g. 0.25 for NQ/ES)
-    }
+ @Override
+ public void onInstrumentAdded(String alias, InstrumentInfo info) {
+     InstrumentState st = state(alias);
+     st.pips = info.pips;    // tick size in price units (e.g. 0.25 for NQ/ES)
+ }
 
-    @Override
-    public void onInstrumentRemoved(String alias) {
-        // keep the state on purpose (zones are retained across instrument/chart switches)
-    }
+ @Override
+ public void onInstrumentRemoved(String alias) {
+     // keep the state on purpose (zones are retained across instrument/chart switches)
+ }
 
-    // ---------------------------------------------------------------- data thread
+ // ---------------------------------------------------------------- data thread
 
-    @Override
-    public void onTrade(String alias, double price, int size, TradeInfo tradeInfo) {
-        InstrumentState st = state(alias);
-        long now = System.currentTimeMillis() * 1_000_000L;
-        if (now < st.addonStartNs) return; // zones only from add-on start
-        st.onTrade(price, size, tradeInfo.isBidAggressor, now);
-    }
+ @Override
+ public void onTrade(String alias, double price, int size, TradeInfo tradeInfo) {
+     InstrumentState st = state(alias);
+     long now = provider.getCurrentTime();
+     if (now < st.addonStartNs) st.addonStartNs = now;
+     st.onTrade(price, size, tradeInfo.isBidAggressor, now);
+ }
 
     // ---------------------------------------------------------------- settings panel
 
