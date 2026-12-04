@@ -256,12 +256,6 @@ public class ZonesAddon implements
             KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keyDispatcher);
         }
 
-        ZonePainter(String alias, ScreenSpaceCanvas canvas) {
-            this.alias = alias;
-            this.canvas = canvas;
-            canvas.addMouseListener(this);
-            KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keyDispatcher);
-        }
 
         // ---- viewport callbacks
         @Override
