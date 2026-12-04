@@ -1,3 +1,4 @@
+groovy
 plugins {
     id 'java'
     id 'eclipse'
@@ -11,7 +12,6 @@ java {
 }
 
 repositories {
-    // 1. Bookmap-Dateien NUR von Bookmap selbst laden (verhindert unnötige Anfragen an Maven Central)
     maven {
         url "https://bookmap.com"
         content {
@@ -26,7 +26,6 @@ repositories {
             includeGroup "com.bookmap"
         }
     }
-    // 2. Google Mirror für Maven Central (umgeht die HTTP 429 Blockade auf GitHub Actions)
     maven {
         url "https://googleapis.com"
     }
