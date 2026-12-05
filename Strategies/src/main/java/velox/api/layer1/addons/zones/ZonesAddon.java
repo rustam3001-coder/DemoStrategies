@@ -1,7 +1,6 @@
 package velox.api.layer1.addons.zones;
-import velox.api.layer1.common.Log;
+
 import java.awt.Color;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
@@ -17,12 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import javax.swing.JCheckBox;
-import javax.swing.JLabel;
 import javax.swing.JMenuItem;
-import javax.swing.JPanel;
-import javax.swing.JSpinner;
-import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 
@@ -37,6 +31,7 @@ import velox.api.layer1.annotations.Layer1ApiVersionValue;
 import velox.api.layer1.annotations.Layer1Attachable;
 import velox.api.layer1.annotations.Layer1StrategyName;
 import velox.api.layer1.common.ListenableHelper;
+import velox.api.layer1.common.Log;
 import velox.api.layer1.data.InstrumentInfo;
 import velox.api.layer1.data.TradeInfo;
 import velox.api.layer1.layers.strategies.interfaces.CanvasMouseEvent;
@@ -61,13 +56,10 @@ import velox.api.layer1.layers.strategies.interfaces.ScreenSpacePainterAdapter;
 import velox.api.layer1.layers.strategies.interfaces.ScreenSpacePainterFactory;
 import velox.api.layer1.messages.UserMessageLayersChainCreatedTargeted;
 import velox.api.layer1.messages.indicators.Layer1ApiUserMessageModifyScreenSpacePainter;
-
-
-
 import velox.gui.StrategyPanel;
 
 /**
- * Draws MBO/trade-derived stop & iceberg zones with frozen ATR levels on the main chart.
+ * Draws trade-derived stop & iceberg zones with frozen ATR levels on the main chart.
  * All geometry is stored as (nanosecond time, price level) and mapped through Bookmap's DATA coordinates.
  */
 @Layer1Attachable
@@ -88,7 +80,7 @@ public class ZonesAddon implements
 
     private final Layer1ApiProvider provider;
     private volatile boolean painterRegistered;
-        private volatile boolean tradeLogged;
+    private volatile boolean tradeLogged;
 
     public ZonesAddon(Layer1ApiProvider provider) {
         this.provider = provider;
@@ -102,13 +94,13 @@ public class ZonesAddon implements
 
     // ---------------------------------------------------------------- lifecycle
 
-      @Override
+    @Override
     public void onUserMessage(Object data) {
         if (data instanceof UserMessageLayersChainCreatedTargeted) {
             UserMessageLayersChainCreatedTargeted m = (UserMessageLayersChainCreatedTargeted) data;
             if (m.targetClass == getClass() && !painterRegistered) {
                 painterRegistered = true;
-                    Log.info("ZonesAddon: chain created, registering painter");
+                Log.info("ZonesAddon: chain created, registering painter");
                 provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
                         .builder(ZonesAddon.class, USER_NAME)
                         .setIsAdd(true)
@@ -126,135 +118,56 @@ public class ZonesAddon implements
                     .builder(ZonesAddon.class, USER_NAME).setIsAdd(false).build());
         }
     }
+
     @Override
     public void onInstrumentAdded(String alias, InstrumentInfo info) {
         InstrumentState st = state(alias);
-        st.pips = info.pips;    // tick size in price units (e.g. 0.r NQ/ES)
+        st.pips = info.pips;    // tick size in price units (e.g. 0.25 for NQ/ES)
     }
 
+    @Override
+    public void onInstrumentRemoved(String alias) {
+        // keep the state on purpose (zones are retained across instrument/chart switches)
+    }
 
+    // ---------------------------------------------------------------- data thread
 
- @Override
- public void onInstrumentRemoved(String alias) {
-     // keep the state on purpose (zones are retained across instrument/chart switches)
- }
-
- // ---------------------------------------------------------------- data thread
-
- @Override
- public void onTrade(String alias, double price, int size, TradeInfo tradeInfo) {
-     if (!tradeLogged) { tradeLogged = true; Log.info("ZonesAddon: first trade alias=" + alias + " price=" + price); }
-     InstrumentState st = state(alias);
-     long now = provider.getCurrentTime();
-     if (now < st.addonStartNs) st.addonStartNs = now;
-     st.onTrade(price, size, tradeInfo.isBidAggressor, now);
- }
+    @Override
+    public void onTrade(String alias, double price, int size, TradeInfo tradeInfo) {
+        if (!tradeLogged) {
+            tradeLogged = true;
+            Log.info("ZonesAddon: first trade alias=" + alias + " price=" + price);
+        }
+        InstrumentState st = state(alias);
+        long now = provider.getCurrentTime();
+        if (now < st.addonStartNs) st.addonStartNs = now;
+        st.onTrade(price, size, tradeInfo.isBidAggressor, now);
+    }
 
     // ---------------------------------------------------------------- settings panel
 
-       // ---------------------------------------------------------------- settings panel
-
     @Override
-        public StrategyPanel[] getCustomGuiFor(String alias, String name) {
+    public StrategyPanel[] getCustomGuiFor(String alias, String name) {
         Log.info("ZonesAddon: getCustomGuiFor alias=" + alias);
-        InstrumentState st = state(alias);
-        StrategyPanel panel = new StrategyPanel("Stop/Iceberg Zones");
-        panel.setLayout(new java.awt.GridBagLayout());
-        ZoneSettings s = st.settings;
-
-        JSpinner minSize = spinner(s.minEventSize, 1, 100000, 1);
-        JSpinner thr = spinner(s.startVolumeThreshold, 1, 1e7, 5);
-        JSpinner dur = spinner(s.minEventDurationSec, 0, 3600, 0.5);
-        JSpinner half = spinner(s.halfLifeSec, 0.1, 3600, 0.5);
-        JSpinner reset = spinner(s.resetRatioPct, 1, 99, 5);
-        JSpinner atrLines = spinner(s.numAtrLines, 0, 6, 1);
-        JSpinner atrPeriod = spinner(s.atrPeriod, 1, 200, 1);
-        JSpinner maxZones = spinner(s.maxZones, 1, 500, 5);
-        JCheckBox info = new JCheckBox("Info-Label über Zone anzeigen", s.showInfoLabel);
-
-        Runnable apply = () -> {
-            ZoneSettings n = new ZoneSettings();
-            n.minEventSize = ((Number) minSize.getValue()).intValue();
-            n.startVolumeThreshold = ((Number) thr.getValue()).doubleValue();
-            n.minEventDurationSec = ((Number) dur.getValue()).doubleValue();
-            n.halfLifeSec = ((Number) half.getValue()).doubleValue();
-            n.resetRatioPct = ((Number) reset.getValue()).doubleValue();
-            n.numAtrLines = ((Number) atrLines.getValue()).intValue();
-            n.atrPeriod = ((Number) atrPeriod.getValue()).intValue();
-            n.maxZones = ((Number) maxZones.getValue()).intValue();
-            n.showInfoLabel = info.isSelected();
-            st.applySettings(n);
-            for (InstrumentState other : STATES.values()) {
-                if (other != st) other.applySettings(n);
-            }
-        };
-        for (JSpinner sp : new JSpinner[] {minSize, thr, dur, half, reset, atrLines, atrPeriod, maxZones}) {
-            sp.addChangeListener(e -> apply.run());
-        }
-        info.addActionListener(e -> apply.run());
-
-        int row = 0;
-        addRow(panel, row++, "Min Event Size (Kontrakte):", minSize);
-        addRow(panel, row++, "Start Volume Threshold:", thr);
-        addRow(panel, row++, "Min Event Duration (Sek.):", dur);
-        addRow(panel, row++, "Decay Half-Life (Sek.):", half);
-        addRow(panel, row++, "Double-Spike Reset Ratio (%):", reset);
-        addRow(panel, row++, "Number of ATR Lines:", atrLines);
-        addRow(panel, row++, "ATR Period (5-Min Kerzen):", atrPeriod);
-        addRow(panel, row++, "Max Zonen im Chart:", maxZones);
-
-        java.awt.GridBagConstraints gbc = new java.awt.GridBagConstraints();
-        gbc.gridx = 0;
-        gbc.gridy = row;
-        gbc.gridwidth = 2;
-        gbc.anchor = java.awt.GridBagConstraints.WEST;
-        gbc.insets = new java.awt.Insets(6, 4, 4, 4);
-        panel.add(info, gbc);
-
-        return new StrategyPanel[] {panel};
+        return new SettingsPanels(state(alias)).build();
     }
-
-    private static JSpinner spinner(double v, double min, double max, double step) {
-        JSpinner sp = new JSpinner(new SpinnerNumberModel(v, min, max, step));
-        sp.setPreferredSize(new java.awt.Dimension(85, 24));
-        return sp;
-    }
-
-    private static void addRow(JPanel p, int row, String label, JSpinner sp) {
-        java.awt.GridBagConstraints c1 = new java.awt.GridBagConstraints();
-        c1.gridx = 0;
-        c1.gridy = row;
-        c1.weightx = 1.0;
-        c1.anchor = java.awt.GridBagConstraints.WEST;
-        c1.insets = new java.awt.Insets(3, 4, 3, 8);
-        p.add(new JLabel(label), c1);
-
-        java.awt.GridBagConstraints c2 = new java.awt.GridBagConstraints();
-        c2.gridx = 1;
-        c2.gridy = row;
-        c2.anchor = java.awt.GridBagConstraints.EAST;
-        c2.insets = new java.awt.Insets(3, 4, 3, 4);
-        p.add(sp, c2);
-    }
-
 
     // ---------------------------------------------------------------- painter
 
     @Override
-        public ScreenSpacePainter createScreenSpacePainter(String indicatorName, String indicatorAlias,
+    public ScreenSpacePainter createScreenSpacePainter(String indicatorName, String indicatorAlias,
             ScreenSpaceCanvasFactory canvasFactory) {
         Log.info("ZonesAddon: createScreenSpacePainter alias=" + indicatorAlias);
         return new ZonePainter(indicatorAlias, canvasFactory.createCanvas(ScreenSpaceCanvasType.HEATMAP));
     }
 
-    private static final Color STOP_FILL = new Color(255, 70, 70, 55);
-    private static final Color ICE_FILL = new Color(70, 140, 255, 55);
-    private static final Color STOP_EDGE = new Color(255, 70, 70, 200);
-    private static final Color ICE_EDGE = new Color(70, 140, 255, 200);
     private static final Color SELECT = new Color(255, 215, 0, 255);
-    private static final Color ATR_UP = new Color(120, 220, 120, 190);
-    private static final Color ATR_DN = new Color(240, 160, 80, 190);
     private static final Font FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 11);
+
+    private static Color argb(int rgb, int opacityPct) {
+        int a = Math.max(0, Math.min(255, (int) Math.round(opacityPct * 2.55)));
+        return new Color((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, a);
+    }
 
     private final class ZonePainter implements ScreenSpacePainterAdapter, CanvasMouseListener {
         private final String alias;
@@ -295,7 +208,6 @@ public class ZonesAddon implements
             KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keyDispatcher);
         }
 
-
         // ---- viewport callbacks
         @Override
         public void onHeatmapTimeLeft(long t) { timeLeft = t; viewportChanged = true; }
@@ -307,9 +219,14 @@ public class ZonesAddon implements
         @Override
         public void onMoveEnd() {
             InstrumentState st = state(alias);
+            ZoneSettings s = st.settings;
+            boolean styled = s.stopZone.line != ZoneSettings.LineKind.SOLID
+                    || s.icebergZone.line != ZoneSettings.LineKind.SOLID
+                    || s.atrLine.line != ZoneSettings.LineKind.SOLID;
+            long minIntervalMs = styled ? 600 : 250;
             long nowMs = System.currentTimeMillis();
             boolean dirty = viewportChanged || st.store.version() != lastVersion;
-            boolean live = st.store.hasAutoExtending() && nowMs - lastRebuildMs > 250;
+            boolean live = st.store.hasAutoExtending() && nowMs - lastRebuildMs > minIntervalMs;
             if (!dirty && !live) return;
             rebuild(st, provider.getCurrentTime());
             viewportChanged = false;
@@ -325,35 +242,42 @@ public class ZonesAddon implements
             long right = timeLeft + timeWidth;
             ZoneSettings s = st.settings;
             long selected = st.store.getSelectedId();
+            Color atrColor = argb(s.atrLine.rgb, s.atrLine.alphaPct);
+            Color textColor = argb(s.labelText.rgb, s.labelText.alphaPct);
 
             for (Zone z : st.store.snapshot()) {
+                boolean ice = z.origin == Zone.Kind.ICEBERG;
+                if (ice && !s.enableIcebergs) continue;
+                if (!ice && !s.enableStops) continue;
+
                 long end = z.effectiveEndNs(nowNs);
                 if (end < timeLeft || z.startTimeNs > right) continue;  // viewport culling
 
+                ZoneSettings.Style zs = ice ? s.icebergZone : s.stopZone;
                 long x1 = Math.max(z.startTimeNs, timeLeft);
                 long x2 = Math.min(end, right);
                 int low = (int) Math.round(z.lowLevel);
                 int high = (int) Math.round(z.highLevel);
                 boolean sel = z.id == selected;
-                boolean ice = z.origin == Zone.Kind.ICEBERG;
 
                 // zone rectangle
-                add(solid(ice ? ICE_FILL : STOP_FILL), tx(x1), py(high, -0), tx(x2), py(low, 0));
-                // edges (highlighted when selected)
-                Color edge = sel ? SELECT : (ice ? ICE_EDGE : STOP_EDGE);
+                add(solid(argb(zs.rgb, zs.alphaPct)), tx(x1), py(high, 0), tx(x2), py(low, 0));
+
+                // borders (highlighted when selected)
+                Color edge = sel ? SELECT : argb(zs.rgb, Math.min(100, Math.max(60, zs.alphaPct * 3)));
                 int w = sel ? 2 : 1;
-                hLine(edge, x1, x2, high, w);
-                hLine(edge, x1, x2, low, w);
+                styledLine(edge, x1, x2, high, w, zs.line);
+                styledLine(edge, x1, x2, low, w, zs.line);
                 add(solid(edge), pxo(tx(x1), -w), py(high, 0), pxo(tx(x1), w), py(low, 0));
                 add(solid(edge), pxo(tx(x2), -w), py(high, 0), pxo(tx(x2), w), py(low, 0));
 
-                // ATR lines + labels (frozen ATR)
+                // ATR lines + labels (ATR frozen when the zone was closed)
                 int atr = (int) Math.max(1, Math.round(z.frozenAtrLevels));
                 for (int k = 1; k <= s.numAtrLines; k++) {
-                    hLine(ATR_UP, x1, x2, high + k * atr, 1);
-                    label("+" + k + " ATR", ATR_UP, x2, high + k * atr, true);
-                    hLine(ATR_DN, x1, x2, low - k * atr, 1);
-                    label("-" + k + " ATR", ATR_DN, x2, low - k * atr, true);
+                    styledLine(atrColor, x1, x2, high + k * atr, 1, s.atrLine.line);
+                    label("+" + k + " ATR", textColor, x2, high + k * atr, true, 0);
+                    styledLine(atrColor, x1, x2, low - k * atr, 1, s.atrLine.line);
+                    label("-" + k + " ATR", textColor, x2, low - k * atr, true, 0);
                 }
 
                 if (s.showInfoLabel) {
@@ -362,8 +286,8 @@ public class ZonesAddon implements
                             (int) Math.round(z.highLevel - z.lowLevel));
                     String l2 = String.format("Stops: %d (%d Vol) | Icebergs: %d (%d Vol)",
                             z.stopCount, z.stopVolume, z.icebergCount, z.icebergVolume);
-                    label(l2, Color.WHITE, x1, high, false);
-                    label(l1, Color.WHITE, x1, high, false, 1);
+                    label(l2, textColor, x1, high, false, 0);
+                    label(l1, textColor, x1, high, false, 1);
                 }
             }
         }
@@ -393,9 +317,29 @@ public class ZonesAddon implements
             add(solid(c), tx(t1), py(level, -widthPx), tx(t2), py(level, widthPx));
         }
 
-        private void label(String text, Color c, long t, int level, boolean rightOf) { label(text, c, t, level, rightOf, 0); }
+        /**
+         * Horizontal line in the requested style. Dashes/dots are built from short segments in TIME coordinates,
+         * anchored to absolute multiples of the period so the pattern does not wobble while scrolling.
+         * Segment count per line is capped to keep the shape count (and repaint cost) bounded.
+         */
+        private void styledLine(Color c, long t1, long t2, int level, int widthPx, ZoneSettings.LineKind kind) {
+            if (kind == ZoneSettings.LineKind.SOLID || timeWidth <= 0) {
+                hLine(c, t1, t2, level, widthPx);
+                return;
+            }
+            long dash = Math.max(1L, kind == ZoneSettings.LineKind.DASHED ? timeWidth / 90 : timeWidth / 260);
+            long gap = kind == ZoneSettings.LineKind.DASHED ? Math.max(1L, dash * 6 / 10) : dash * 2;
+            long period = dash + gap;
+            long s = Math.floorDiv(t1, period) * period;
+            int count = 0;
+            for (; s < t2 && count < 200; s += period, count++) {
+                long a = Math.max(s, t1);
+                long b = Math.min(s + dash, t2);
+                if (b > a) hLine(c, a, b, level, widthPx);
+            }
+        }
 
-        /** rightOf: label sits right of x, vertically centred on level. Otherwise it sits above level, 'row' lines up. */
+        /** rightOf: label sits right of t, vertically centred on level. Otherwise it sits above level; row 1 is one line higher. */
         private void label(String text, Color c, long t, int level, boolean rightOf, int row) {
             PreparedImage img = text(text, c);
             int w = img.getReadOnlyImage().getWidth();
@@ -404,8 +348,7 @@ public class ZonesAddon implements
             if (rightOf) {
                 add(img, pxo(x, 4), py(level, -h / 2), pxo(x, 4 + w), py(level, h / 2));
             } else {
-                int bottom = -2 - row * (h + 1) - (row == 0 ? 0 : 0);
-                // row 0 is the lower line, row 1 the one above it
+                int bottom = -2 - row * (h + 1);
                 add(img, pxo(x, 2), py(level, bottom - h), pxo(x, 2 + w), py(level, bottom));
             }
         }
@@ -455,12 +398,14 @@ public class ZonesAddon implements
 
         private Zone hit(CanvasMouseEvent e) {
             double t = dataX(e), lvl = dataY(e);
-           long now = provider.getCurrentTime();
-
+            long now = provider.getCurrentTime();
+            ZoneSettings s = state(alias).settings;
             double tol = timeWidth * 0.012; // ~edge grab tolerance
             List<Zone> zs = state(alias).store.snapshot();
             for (int i = zs.size() - 1; i >= 0; i--) { // newest on top
                 Zone z = zs.get(i);
+                boolean ice = z.origin == Zone.Kind.ICEBERG;
+                if ((ice && !s.enableIcebergs) || (!ice && !s.enableStops)) continue; // hidden zones are not clickable
                 if (t >= z.startTimeNs - tol && t <= z.effectiveEndNs(now) + tol
                         && lvl >= z.lowLevel - 0.5 && lvl <= z.highLevel + 0.5) return z;
             }
