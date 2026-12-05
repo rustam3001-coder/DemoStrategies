@@ -1,7 +1,7 @@
 package velox.api.layer1.addons.zones;
 
 /** A frozen price zone. All coordinates are price levels (ticks) and nanosecond timestamps - never pixels. */
-public final class Zone {
+public final class TradeEventDetector {
     public enum Kind { STOP, ICEBERG }
 
     public final long id;
