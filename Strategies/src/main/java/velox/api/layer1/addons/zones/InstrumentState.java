@@ -21,10 +21,13 @@ public final class InstrumentState {
         this.icebergTracker = new EventTracker(Zone.Kind.ICEBERG, store, () -> settings, () -> atr.current(),
                 z -> store.add(z, settings.maxZones));
         this.detector = new TradeEventDetector((kind, level, size, now) -> {
+            ZoneSettings s = settings;
             if (kind == Zone.Kind.STOP) {
+                if (!s.enableStops) return;
                 stopTracker.onOwnEvent(level, size, now);
                 icebergTracker.onForeignEvent(kind, size, now);
             } else {
+                if (!s.enableIcebergs) return;
                 icebergTracker.onOwnEvent(level, size, now);
                 stopTracker.onForeignEvent(kind, size, now);
             }
@@ -38,6 +41,7 @@ public final class InstrumentState {
         detector.onTrade(level, size, bidAggressor, nowNs);
     }
 
+    /** Replaces the settings of THIS instrument only, persists them and triggers a repaint. */
     public void applySettings(ZoneSettings s) {
         boolean periodChanged = s.atrPeriod != settings.atrPeriod;
         settings = s;
