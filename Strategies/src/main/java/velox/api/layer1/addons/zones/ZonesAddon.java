@@ -101,37 +101,12 @@ public class ZonesAddon implements
 
     // ---------------------------------------------------------------- lifecycle
 
-   @Override
-public void onUserMessage(Object data) {
-    if (data instanceof UserMessageLayersChainCreatedTargeted) {
-        UserMessageLayersChainCreatedTargeted m = (UserMessageLayersChainCreatedTargeted) data;
-        if (m.targetClass == getClass() && !painterRegistered) {
-            painterRegistered = true;
-            provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
-                    .builder(ZonesAddon.class, USER_NAME)
-                    .setIsAdd(true)
-                    .setScreenSpacePainterFactory(this)
-                    .build());
-        }
-    }
-}
-
-                    @Override
-                    public String getColorFor(Double price) {
-                        return "Zone Color";
-                    }
-
-                    @Override
-                    public ColorIntervalResponse getColorIntervalsList(double valueFrom, double valueTo) {
-                        return new ColorIntervalResponse(new String[] {"Zone Color"}, new double[] {});
-                    }
-                };
-                provider.sendUserMessage(Layer1ApiUserMessageModifyIndicator
-                        .builder(ZonesAddon.class, USER_NAME)
-                        .setIsAdd(true)
-                        .setIndicatorColorScheme(colorScheme)
-                        .setIndicatorLineStyle(IndicatorLineStyle.NONE)
-                        .build());
+      @Override
+    public void onUserMessage(Object data) {
+        if (data instanceof UserMessageLayersChainCreatedTargeted) {
+            UserMessageLayersChainCreatedTargeted m = (UserMessageLayersChainCreatedTargeted) data;
+            if (m.targetClass == getClass() && !painterRegistered) {
+                painterRegistered = true;
                 provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
                         .builder(ZonesAddon.class, USER_NAME)
                         .setIsAdd(true)
@@ -141,15 +116,14 @@ public void onUserMessage(Object data) {
         }
     }
 
-   @Override
-public void finish() {
-    if (painterRegistered) {
-        painterRegistered = false;
-        provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
-                .builder(ZonesAddon.class, USER_NAME).setIsAdd(false).build());
+    @Override
+    public void finish() {
+        if (painterRegistered) {
+            painterRegistered = false;
+            provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
+                    .builder(ZonesAddon.class, USER_NAME).setIsAdd(false).build());
+        }
     }
-}
-
     @Override
     public void onInstrumentAdded(String alias, InstrumentInfo info) {
         InstrumentState st = state(alias);
