@@ -5,7 +5,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Thread-safe zone list. Written from the data thread, read from the UI thread. */
-public final class ZoneStore {
+public final class ZoneSettings {
     private final CopyOnWriteArrayList<Zone> zones = new CopyOnWriteArrayList<>();
     private final AtomicLong version = new AtomicLong();
     private final AtomicLong ids = new AtomicLong();
