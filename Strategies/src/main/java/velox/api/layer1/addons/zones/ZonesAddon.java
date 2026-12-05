@@ -1,5 +1,5 @@
 package velox.api.layer1.addons.zones;
-
+import velox.api.layer1.common.Log;
 import java.awt.Color;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -88,6 +88,7 @@ public class ZonesAddon implements
 
     private final Layer1ApiProvider provider;
     private volatile boolean painterRegistered;
+        private volatile boolean tradeLogged;
 
     public ZonesAddon(Layer1ApiProvider provider) {
         this.provider = provider;
@@ -107,6 +108,7 @@ public class ZonesAddon implements
             UserMessageLayersChainCreatedTargeted m = (UserMessageLayersChainCreatedTargeted) data;
             if (m.targetClass == getClass() && !painterRegistered) {
                 painterRegistered = true;
+                    Log.info("ZonesAddon: chain created, registering painter");
                 provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
                         .builder(ZonesAddon.class, USER_NAME)
                         .setIsAdd(true)
@@ -141,6 +143,7 @@ public class ZonesAddon implements
 
  @Override
  public void onTrade(String alias, double price, int size, TradeInfo tradeInfo) {
+     if (!tradeLogged) { tradeLogged = true; Log.info("ZonesAddon: first trade alias=" + alias + " price=" + price); }
      InstrumentState st = state(alias);
      long now = provider.getCurrentTime();
      if (now < st.addonStartNs) st.addonStartNs = now;
@@ -152,7 +155,8 @@ public class ZonesAddon implements
        // ---------------------------------------------------------------- settings panel
 
     @Override
-    public StrategyPanel[] getCustomGuiFor(String alias, String name) {
+        public StrategyPanel[] getCustomGuiFor(String alias, String name) {
+        Log.info("ZonesAddon: getCustomGuiFor alias=" + alias);
         InstrumentState st = state(alias);
         StrategyPanel panel = new StrategyPanel("Stop/Iceberg Zones");
         panel.setLayout(new java.awt.GridBagLayout());
@@ -237,8 +241,9 @@ public class ZonesAddon implements
     // ---------------------------------------------------------------- painter
 
     @Override
-    public ScreenSpacePainter createScreenSpacePainter(String indicatorName, String indicatorAlias,
+        public ScreenSpacePainter createScreenSpacePainter(String indicatorName, String indicatorAlias,
             ScreenSpaceCanvasFactory canvasFactory) {
+        Log.info("ZonesAddon: createScreenSpacePainter alias=" + indicatorAlias);
         return new ZonePainter(indicatorAlias, canvasFactory.createCanvas(ScreenSpaceCanvasType.HEATMAP));
     }
 
