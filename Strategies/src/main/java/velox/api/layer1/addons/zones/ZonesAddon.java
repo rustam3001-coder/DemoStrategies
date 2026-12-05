@@ -61,14 +61,6 @@ import velox.api.layer1.layers.strategies.interfaces.ScreenSpacePainterAdapter;
 import velox.api.layer1.layers.strategies.interfaces.ScreenSpacePainterFactory;
 import velox.api.layer1.messages.UserMessageLayersChainCreatedTargeted;
 import velox.api.layer1.messages.indicators.Layer1ApiUserMessageModifyScreenSpacePainter;
-import velox.api.layer1.messages.indicators.IndicatorColorInterface;
-import velox.api.layer1.messages.indicators.IndicatorColorScheme;
-import velox.api.layer1.messages.indicators.IndicatorLineStyle;
-import velox.api.layer1.messages.indicators.IndicatorColorScheme;
-import velox.api.layer1.messages.indicators.IndicatorLineStyle;
-import velox.api.layer1.messages.indicators.IndicatorColorScheme;
-import velox.api.layer1.messages.indicators.IndicatorLineStyle;
-import velox.api.layer1.messages.indicators.Layer1ApiUserMessageModifyIndicator;
 
 
 
@@ -109,19 +101,20 @@ public class ZonesAddon implements
 
     // ---------------------------------------------------------------- lifecycle
 
-    @Override
-    public void onUserMessage(Object data) {
-        if (data instanceof UserMessageLayersChainCreatedTargeted) {
-            UserMessageLayersChainCreatedTargeted m = (UserMessageLayersChainCreatedTargeted) data;
-            if (m.targetClass == getClass() && !painterRegistered) {
-                painterRegistered = true;
-                IndicatorColorScheme colorScheme = new IndicatorColorScheme() {
-                    @Override
-                    public ColorDescription[] getColors() {
-                        return new ColorDescription[] {
-                            new ColorDescription(ZonesAddon.class, "Zone Color", new Color(70, 140, 255), false)
-                        };
-                    }
+   @Override
+public void onUserMessage(Object data) {
+    if (data instanceof UserMessageLayersChainCreatedTargeted) {
+        UserMessageLayersChainCreatedTargeted m = (UserMessageLayersChainCreatedTargeted) data;
+        if (m.targetClass == getClass() && !painterRegistered) {
+            painterRegistered = true;
+            provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
+                    .builder(ZonesAddon.class, USER_NAME)
+                    .setIsAdd(true)
+                    .setScreenSpacePainterFactory(this)
+                    .build());
+        }
+    }
+}
 
                     @Override
                     public String getColorFor(Double price) {
@@ -148,18 +141,14 @@ public class ZonesAddon implements
         }
     }
 
-    @Override
-    public void finish() {
-        if (painterRegistered) {
-            painterRegistered = false;
-            provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
-                    .builder(ZonesAddon.class, USER_NAME).setIsAdd(false).build());
-            provider.sendUserMessage(Layer1ApiUserMessageModifyIndicator
-                    .builder(ZonesAddon.class, USER_NAME)
-                    .setIsAdd(false)
-                    .build());
-        }
+   @Override
+public void finish() {
+    if (painterRegistered) {
+        painterRegistered = false;
+        provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
+                .builder(ZonesAddon.class, USER_NAME).setIsAdd(false).build());
     }
+}
 
     @Override
     public void onInstrumentAdded(String alias, InstrumentInfo info) {
@@ -343,7 +332,7 @@ public class ZonesAddon implements
             boolean dirty = viewportChanged || st.store.version() != lastVersion;
             boolean live = st.store.hasAutoExtending() && nowMs - lastRebuildMs > 250;
             if (!dirty && !live) return;
-            rebuild(st, nowMs * 1_000_000L);
+            rebuild(st, provider.getCurrentTime());
             viewportChanged = false;
             lastVersion = st.store.version();
             lastRebuildMs = nowMs;
@@ -500,7 +489,7 @@ public class ZonesAddon implements
         }
 
         private boolean nearRightEdge(Zone z, CanvasMouseEvent e) {
-            long now = System.currentTimeMillis() * 1_000_000L;
+            long now = provider.getCurrentTime();
             return Math.abs(dataX(e) - z.effectiveEndNs(now)) <= timeWidth * 0.012;
         }
 
