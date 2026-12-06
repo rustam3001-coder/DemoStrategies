@@ -2,6 +2,8 @@ plugins {
     id 'java'
     id 'eclipse'
     id 'idea'
+    id 'org.jetbrains.gradle.plugin.idea-ext' version '1.1.6'
+    id 'org.jetbrains.kotlin.jvm' version '2.2.0'
 }
 
 java {
@@ -10,42 +12,51 @@ java {
     }
 }
 
-repositories {
-    maven {
-        url = uri("https://" + "maven.bookmap" + ".com/maven2/releases/")
-        content {
-            includeGroup "com.bookmap.api"
-            includeGroup "com.bookmap"
-        }
-    }
-    maven {
-        url = uri("https://" + "maven.bookmap" + ".com/maven2/develop/")
-        content {
-            includeGroup "com.bookmap.api"
-            includeGroup "com.bookmap"
-        }
-    }
-    maven {
-        url = uri("https://" + "maven-central.storage-download.googleapis" + ".com/maven2/")
-    }
-    mavenCentral()
+kotlin {
+    jvmToolchain(21)
 }
+
+repositories {
+    mavenCentral()
+    maven {
+        url "https://maven.bookmap.com/maven2/releases/"
+    }
+    maven {
+        url "https://maven.bookmap.com/maven2/develop/"
+    }
+}
+
+// Libraries of Bookmap's public BrAPI demo (BookmapAPI/brapi-demo-consumer). The GitHub workflow copies them
+// into Strategies/libs before the build (see .github/workflows/build.yml).
+def brapiJar = file('libs/broadcasting-api.jar')
+def sitJar = file('libs/sit-indicator.jar')
 
 dependencies {
-    compileOnly group: 'com.bookmap.api', name: 'api-core', version: '7.6.0.20'
-    compileOnly group: 'com.bookmap.api', name: 'api-simplified', version: '7.6.0.20'
-    compileOnly group: 'org.apache.commons', name: 'commons-lang3', version: '3.11'
-    compileOnly group: 'com.ibm.icu', name: 'icu4j', version: '71.1'
-}
+    if (findProperty('is_built_from_main_bookmap_project')) {
+        implementation fileTree(dir: "${main_libs}", include: ['*.jar'])
+        implementation project(':Level1Api')
+        implementation project(':SimplifiedApiWrapper')
+    } else {
+        compileOnly group: 'com.bookmap.api', name: 'api-core', version: '7.6.0.20'
+        compileOnly group: 'com.bookmap.api', name: 'api-simplified', version: '7.6.0.20'
 
-sourceSets {
-    main {
-        java {
-            include 'velox/api/layer1/addons/zones/**'
-        }
+        compileOnly group: 'org.apache.commons', name: 'commons-lang3', version: '3.11'
     }
+
+    compileOnly group: 'com.bookmap', name: 'zoomout-api', version: '0.1.27-alpha'
+    compileOnly group: 'com.ibm.icu', name: 'icu4j', version: '71.1'
+
+    // Broadcasting API + event classes of "Stops&Icebergs On-Chart"
+    compileOnly files(brapiJar, sitJar)
 }
 
 jar {
     archiveFileName = 'bm-strategies.jar'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+    // The BrAPI classes and the event classes (ONLY the broadcasting package, not the provider add-on itself)
+    // must be inside our jar, because events are cast into our own class loader.
+    from { zipTree(brapiJar) }
+    from { zipTree(sitJar).matching { include 'velox/indicators/sionchart/broadcasting/**' } }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
 }
