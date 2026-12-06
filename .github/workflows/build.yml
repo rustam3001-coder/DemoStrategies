@@ -1,38 +1,39 @@
-name: Build Bookmap Addon JAR
+name: Build Bookmap add-on
 
 on:
   push:
-    branches: [ main, master ]
+  pull_request:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
+          distribution: temurin
           java-version: '21'
-          distribution: 'temurin'
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x Strategies/gradlew || true
-
-      - name: Build JAR with Gradle
-        working-directory: ./Strategies
-        run: |
-          if [ -f "./gradlew" ]; then
-            ./gradlew jar
-          else
-            gradle jar
-          fi
-
-      - name: Upload compiled JAR
-        uses: actions/upload-artifact@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          name: bm-strategies-addon
-          path: Strategies/build/libs/*.jar
+          gradle-version: '8.14'
+
+      - name: Fetch Bookmap BrAPI libraries (public repo BookmapAPI/brapi-demo-consumer)
+        run: |
+          git clone --depth 1 https://github.com/BookmapAPI/brapi-demo-consumer.git /tmp/brapi
+          mkdir -p Strategies/libs
+          cp /tmp/brapi/mavenLib/com/bookmap/addons/broadcasting-api/0.54/broadcasting-api-0.54.jar Strategies/libs/broadcasting-api.jar
+          cp /tmp/brapi/providers/modules/*SitIndicator*.jar Strategies/libs/sit-indicator.jar
+          ls -l Strategies/libs
+
+      - name: Build jar
+        working-directory: Strategies
+        run: gradle jar --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bm-strategies
+          path: Strategies/build/libs/bm-strategies.jar
+          if-no-files-found: error
