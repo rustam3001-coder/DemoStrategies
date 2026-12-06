@@ -22,6 +22,18 @@ public final class ZoneSettings {
         public String toString() { return label; }
     }
 
+    /** Where stop/iceberg events come from. */
+    public enum EventSource {
+        BROADCAST("Stops&Icebergs On-Chart (empfohlen)"), TRADES("Trade-Heuristik (Fallback)");
+
+        public final String label;
+
+        EventSource(String label) { this.label = label; }
+
+        @Override
+        public String toString() { return label; }
+    }
+
     /** Colour (RGB without alpha), transparency in percent of opacity (0 = invisible, 100 = opaque) and line kind. */
     public static final class Style {
         public int rgb;
@@ -37,6 +49,7 @@ public final class ZoneSettings {
         public Style copy() { return new Style(rgb, alphaPct, line); }
     }
 
+    public EventSource eventSource = EventSource.BROADCAST;
     public boolean enableStops = true;
     public boolean enableIcebergs = true;
     public int minEventSize = 5;
@@ -56,6 +69,7 @@ public final class ZoneSettings {
 
     public ZoneSettings copy() {
         ZoneSettings s = new ZoneSettings();
+        s.eventSource = eventSource;
         s.enableStops = enableStops;
         s.enableIcebergs = enableIcebergs;
         s.minEventSize = minEventSize;
@@ -101,6 +115,7 @@ public final class ZoneSettings {
 
     public Properties toProperties() {
         Properties p = new Properties();
+        p.setProperty("eventSource", eventSource.name());
         p.setProperty("enableStops", "" + enableStops);
         p.setProperty("enableIcebergs", "" + enableIcebergs);
         p.setProperty("minEventSize", "" + minEventSize);
@@ -122,6 +137,10 @@ public final class ZoneSettings {
     /** Values missing or unreadable in {@code p} keep the value from {@code base}. */
     public static ZoneSettings fromProperties(Properties p, ZoneSettings base) {
         ZoneSettings s = base.copy();
+        try {
+            String v = p.getProperty("eventSource");
+            if (v != null) s.eventSource = EventSource.valueOf(v.trim());
+        } catch (RuntimeException ignored) { }
         s.enableStops = getBool(p, "enableStops", s.enableStops);
         s.enableIcebergs = getBool(p, "enableIcebergs", s.enableIcebergs);
         s.minEventSize = Math.max(1, getInt(p, "minEventSize", s.minEventSize));

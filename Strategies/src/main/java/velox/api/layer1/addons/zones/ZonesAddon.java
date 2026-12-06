@@ -81,9 +81,12 @@ public class ZonesAddon implements
     private final Layer1ApiProvider provider;
     private volatile boolean painterRegistered;
     private volatile boolean tradeLogged;
+    private final SitEventSource sit;
 
     public ZonesAddon(Layer1ApiProvider provider) {
         this.provider = provider;
+        this.sit = new SitEventSource(provider, USER_NAME, getClass(),
+                (alias, kind, priceLevel, rawSize, bid, timeNs) -> state(alias).onBroadcastEvent(kind, priceLevel, rawSize, timeNs));
         ListenableHelper.addListeners(provider, this);
     }
 
@@ -101,6 +104,7 @@ public class ZonesAddon implements
             if (m.targetClass == getClass() && !painterRegistered) {
                 painterRegistered = true;
                 Log.info("ZonesAddon: chain created, registering painter");
+                sit.start();
                 provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
                         .builder(ZonesAddon.class, USER_NAME)
                         .setIsAdd(true)
@@ -112,6 +116,7 @@ public class ZonesAddon implements
 
     @Override
     public void finish() {
+        sit.finish();
         if (painterRegistered) {
             painterRegistered = false;
             provider.sendUserMessage(Layer1ApiUserMessageModifyScreenSpacePainter
@@ -123,6 +128,8 @@ public class ZonesAddon implements
     public void onInstrumentAdded(String alias, InstrumentInfo info) {
         InstrumentState st = state(alias);
         st.pips = info.pips;    // tick size in price units (e.g. 0.25 for NQ/ES)
+        st.sizeMultiplier = info.sizeMultiplier;
+        sit.addAlias(alias);
     }
 
     @Override
@@ -149,7 +156,7 @@ public class ZonesAddon implements
     @Override
     public StrategyPanel[] getCustomGuiFor(String alias, String name) {
         Log.info("ZonesAddon: getCustomGuiFor alias=" + alias);
-        return new SettingsPanels(state(alias)).build();
+        return new SettingsPanels(state(alias), sit::isConnected).build();
     }
 
     // ---------------------------------------------------------------- painter

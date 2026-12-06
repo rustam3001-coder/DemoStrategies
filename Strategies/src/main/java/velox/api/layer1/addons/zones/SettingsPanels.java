@@ -18,6 +18,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
+import java.util.function.BooleanSupplier;
 
 import velox.gui.StrategyPanel;
 
@@ -25,8 +26,10 @@ import velox.gui.StrategyPanel;
 final class SettingsPanels {
 
     private final InstrumentState st;
+    private final BooleanSupplier sitConnected;
     private boolean updating;
 
+    private final JComboBox<ZoneSettings.EventSource> sourceCombo = new JComboBox<>(ZoneSettings.EventSource.values());
     private final JCheckBox enableStops = new JCheckBox("Stop-Zonen aktiv");
     private final JCheckBox enableIcebergs = new JCheckBox("Iceberg-Zonen aktiv");
     private final JSpinner minSize = intSpinner(5, 1, 100000, 1);
@@ -46,8 +49,9 @@ final class SettingsPanels {
 
     private final JComboBox<String> presetCombo = new JComboBox<>();
 
-    SettingsPanels(InstrumentState st) {
+    SettingsPanels(InstrumentState st, BooleanSupplier sitConnected) {
         this.st = st;
+        this.sitConnected = sitConnected;
     }
 
     StrategyPanel[] build() {
@@ -60,6 +64,14 @@ final class SettingsPanels {
         StrategyPanel logic = new StrategyPanel("Zonen-Logik (" + st.alias + ")");
         logic.setLayout(new GridBagLayout());
         int row = 0;
+        place(logic, new JLabel("Ereignisquelle:"), 0, row, 1);
+        place(logic, sourceCombo, 1, row, 1);
+        row++;
+        place(logic, new JLabel(sitConnected.getAsBoolean()
+                ? "Verbindung zu 'Stops&Icebergs On-Chart': verbunden"
+                : "Verbindung zu 'Stops&Icebergs On-Chart': NICHT verbunden (dieses Add-on aktivieren, dann Fenster neu öffnen)"),
+                0, row, 2);
+        row++;
         row = addRow(logic, row, "Min Event Size (Kontrakte):", minSize);
         row = addRow(logic, row, "Start Volume Threshold:", threshold);
         row = addRow(logic, row, "Min Event Duration (Sek.):", duration);
@@ -141,6 +153,7 @@ final class SettingsPanels {
         for (JSpinner sp : new JSpinner[] {minSize, threshold, duration, halfLife, resetRatio, atrLines, atrPeriod, maxZones}) {
             sp.addChangeListener(e -> changed());
         }
+        sourceCombo.addActionListener(e -> changed());
         enableStops.addActionListener(e -> changed());
         enableIcebergs.addActionListener(e -> changed());
         infoLabel.addActionListener(e -> changed());
@@ -157,6 +170,7 @@ final class SettingsPanels {
 
     private ZoneSettings read() {
         ZoneSettings n = new ZoneSettings();
+        n.eventSource = (ZoneSettings.EventSource) sourceCombo.getSelectedItem();
         n.enableStops = enableStops.isSelected();
         n.enableIcebergs = enableIcebergs.isSelected();
         n.minEventSize = ((Number) minSize.getValue()).intValue();
@@ -177,6 +191,7 @@ final class SettingsPanels {
 
     /** Callers must set {@code updating = true} around this call. */
     private void write(ZoneSettings s) {
+        sourceCombo.setSelectedItem(s.eventSource);
         enableStops.setSelected(s.enableStops);
         enableIcebergs.setSelected(s.enableIcebergs);
         minSize.setValue(Integer.valueOf(s.minEventSize));
