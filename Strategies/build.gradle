@@ -2,6 +2,8 @@ plugins {
     id 'java'
     id 'eclipse'
     id 'idea'
+    id 'org.jetbrains.gradle.plugin.idea-ext' version '1.1.6'
+    id 'org.jetbrains.kotlin.jvm' version '2.2.0'
 }
 
 java {
@@ -10,34 +12,21 @@ java {
     }
 }
 
+kotlin {
+    jvmToolchain(21)
+}
+
 repositories {
-    maven {
-        url = uri("https://" + "maven.bookmap" + ".com/maven2/releases/")
-        content {
-            includeGroup "com.bookmap.api"
-            includeGroup "com.bookmap"
-        }
-    }
-    maven {
-        url = uri("https://" + "maven.bookmap" + ".com/maven2/develop/")
-        content {
-            includeGroup "com.bookmap.api"
-            includeGroup "com.bookmap"
-        }
-    }
-    maven {
-        url = uri("https://" + "maven-central.storage-download.googleapis" + ".com/maven2/")
-    }
     mavenCentral()
+    maven {
+        url "https://maven.bookmap.com/maven2/releases/"
+    }
+    maven {
+        url "https://maven.bookmap.com/maven2/develop/"
+    }
 }
 
-dependencies {
-    compileOnly group: 'com.bookmap.api', name: 'api-core', version: '7.6.0.20'
-    compileOnly group: 'com.bookmap.api', name: 'api-simplified', version: '7.6.0.20'
-    compileOnly group: 'org.apache.commons', name: 'commons-lang3', version: '3.11'
-    compileOnly group: 'com.ibm.icu', name: 'icu4j', version: '71.1'
-}
-
+// Nur das Zonen-Add-on bauen, die Demos aus dem Original-Repo werden nicht kompiliert.
 sourceSets {
     main {
         java {
@@ -46,6 +35,27 @@ sourceSets {
     }
 }
 
+// Bibliotheken aus Bookmaps oeffentlichem BrAPI-Demo (BookmapAPI/brapi-demo-consumer).
+// Der GitHub-Workflow kopiert sie vor dem Build nach Strategies/libs.
+def brapiJar = file('libs/broadcasting-api.jar')
+def sitJar = file('libs/sit-indicator.jar')
+
+dependencies {
+    compileOnly group: 'com.bookmap.api', name: 'api-core', version: '7.6.0.20'
+    compileOnly group: 'com.bookmap.api', name: 'api-simplified', version: '7.6.0.20'
+    compileOnly group: 'org.apache.commons', name: 'commons-lang3', version: '3.11'
+    compileOnly group: 'com.ibm.icu', name: 'icu4j', version: '71.1'
+
+    // Broadcasting API + Event-Klassen von "Stops&Icebergs On-Chart"
+    compileOnly files(brapiJar, sitJar)
+}
+
 jar {
     archiveFileName = 'bm-strategies.jar'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+    // BrAPI-Klassen und nur das Broadcasting-Paket der Event-Klassen muessen in unserer jar liegen.
+    from { zipTree(brapiJar) }
+    from { zipTree(sitJar).matching { include 'velox/indicators/sionchart/broadcasting/**' } }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
 }
