@@ -169,7 +169,6 @@ public class ZonesAddon implements
     }
 
     private static final Color SELECT = new Color(255, 215, 0, 255);
-    private static final Font FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 11);
 
     private static Color argb(int rgb, int opacityPct) {
         int a = Math.max(0, Math.min(255, (int) Math.round(opacityPct * 2.55)));
@@ -251,6 +250,7 @@ public class ZonesAddon implements
             long selected = st.store.getSelectedId();
             Color atrColor = argb(s.atrLine.rgb, s.atrLine.alphaPct);
             Color textColor = argb(s.labelText.rgb, s.labelText.alphaPct);
+            int fs = s.labelFontSize;
 
             for (Zone z : st.store.snapshot()) {
                 boolean ice = z.origin == Zone.Kind.ICEBERG;
@@ -282,9 +282,9 @@ public class ZonesAddon implements
                 int atr = (int) Math.max(1, Math.round(z.frozenAtrLevels));
                 for (int k = 1; k <= s.numAtrLines; k++) {
                     styledLine(atrColor, x1, x2, high + k * atr, 1, s.atrLine.line);
-                    label("+" + k + " ATR", textColor, x2, high + k * atr, true, 0);
+                    label("+" + k + " ATR", textColor, x2, high + k * atr, RIGHT_OF, 0, fs);
                     styledLine(atrColor, x1, x2, low - k * atr, 1, s.atrLine.line);
-                    label("-" + k + " ATR", textColor, x2, low - k * atr, true, 0);
+                    label("-" + k + " ATR", textColor, x2, low - k * atr, RIGHT_OF, 0, fs);
                 }
 
                 if (s.showInfoLabel) {
@@ -293,8 +293,9 @@ public class ZonesAddon implements
                             (int) Math.round(z.highLevel - z.lowLevel));
                     String l2 = String.format("Stops: %d (%d Vol) | Icebergs: %d (%d Vol)",
                             z.stopCount, z.stopVolume, z.icebergCount, z.icebergVolume);
-                    label(l2, textColor, x1, high, false, 0);
-                    label(l1, textColor, x1, high, false, 1);
+                    // right-aligned at the zone's right edge, above the zone: counts below, range on top
+                    label(l2, textColor, x2, high, ABOVE_RIGHT_ALIGNED, 0, fs);
+                    label(l1, textColor, x2, high, ABOVE_RIGHT_ALIGNED, 1, fs);
                 }
             }
         }
@@ -346,17 +347,23 @@ public class ZonesAddon implements
             }
         }
 
-        /** rightOf: label sits right of t, vertically centred on level. Otherwise it sits above level; row 1 is one line higher. */
-        private void label(String text, Color c, long t, int level, boolean rightOf, int row) {
-            PreparedImage img = text(text, c);
+        private static final int RIGHT_OF = 0;
+        private static final int ABOVE_RIGHT_ALIGNED = 1;
+
+        /**
+         * RIGHT_OF: label sits right of t, vertically centred on level.
+         * ABOVE_RIGHT_ALIGNED: label ends at t (right-aligned) and sits above level; row 1 is one line higher.
+         */
+        private void label(String text, Color c, long t, int level, int mode, int row, int fontSize) {
+            PreparedImage img = text(text, c, fontSize);
             int w = img.getReadOnlyImage().getWidth();
             int h = img.getReadOnlyImage().getHeight();
             HorizontalCoordinate x = tx(t);
-            if (rightOf) {
+            if (mode == RIGHT_OF) {
                 add(img, pxo(x, 4), py(level, -h / 2), pxo(x, 4 + w), py(level, h / 2));
             } else {
-                int bottom = -2 - row * (h + 1);
-                add(img, pxo(x, 2), py(level, bottom - h), pxo(x, 2 + w), py(level, bottom));
+                int lower = 3 + row * (h + 1);
+                add(img, pxo(x, -w), py(level, lower), x, py(level, lower + h));
             }
         }
 
@@ -371,21 +378,24 @@ public class ZonesAddon implements
             });
         }
 
-        private PreparedImage text(String s, Color c) {
+        private PreparedImage text(String s, Color c, int fontSize) {
             if (textCache.size() > 400) textCache.clear();
-            return textCache.computeIfAbsent(s + "|" + c.getRGB(), k -> {
+            return textCache.computeIfAbsent(s + "|" + c.getRGB() + "|" + fontSize, k -> {
+                Font font = new Font(Font.SANS_SERIF, Font.BOLD, fontSize);
                 BufferedImage scratch = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
                 Graphics2D sg = scratch.createGraphics();
-                sg.setFont(FONT);
+                sg.setFont(font);
                 FontMetrics fm = sg.getFontMetrics();
-                int w = fm.stringWidth(s) + 4, h = fm.getHeight();
+                int w = fm.stringWidth(s) + 8, h = fm.getHeight() + 2;
                 sg.dispose();
                 BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
                 Graphics2D g = bi.createGraphics();
                 g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                g.setFont(FONT);
+                g.setColor(new Color(0, 0, 0, 150));          // dark backing so the text stays readable on the heatmap
+                g.fillRoundRect(0, 0, w, h, 6, 6);
+                g.setFont(font);
                 g.setColor(c);
-                g.drawString(s, 2, fm.getAscent());
+                g.drawString(s, 4, fm.getAscent() + 1);
                 g.dispose();
                 return new PreparedImage(bi);
             });
@@ -424,14 +434,19 @@ public class ZonesAddon implements
             return Math.abs(dataX(e) - z.effectiveEndNs(now)) <= timeWidth * 0.012;
         }
 
+        /**
+         * Bookmap hands press/drag events to the module that gained focus. Like Bookmap's own mouse demo we ask for
+         * focus on HOVER (no button) and on right click while the pointer is over a zone, and we ask for drag events
+         * only while an edge is really being dragged, so the chart can still be dragged from inside a zone.
+         */
         @Override
         public int getEventScore(CanvasMouseEvent e) {
             if (dragging != null) return MouseModuleScore.GRAPH_LAYERS_MODULES_MAX.score + 1;
+            if (timeWidth <= 0) return MouseModuleScore.NONE.score;
             MouseEvent me = e.sourceEvent;
-            boolean press = me.getID() == MouseEvent.MOUSE_PRESSED || me.getID() == MouseEvent.MOUSE_CLICKED
-                    || me.getID() == MouseEvent.MOUSE_RELEASED;
+            boolean hover = me.getID() != MouseEvent.MOUSE_DRAGGED && me.getClickCount() == 0;
             boolean menu = SwingUtilities.isRightMouseButton(me);
-            if (!(press || menu) || timeWidth <= 0) return MouseModuleScore.NONE.score;
+            if (!(hover || menu)) return MouseModuleScore.NONE.score;
             return hit(e) != null ? MouseModuleScore.GRAPH_LAYERS_MODULES_MAX.score + 1 : MouseModuleScore.NONE.score;
         }
 

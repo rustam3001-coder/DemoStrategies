@@ -45,11 +45,11 @@ public final class EventTracker {
     /** Own-kind event: adds volume. */
     public synchronized void onOwnEvent(double level, int size, long nowNs) {
         ZoneSettings s = settings.get();
-        if (size < s.minEventSize) return;
+        if (size < minSizeOf(s, kind)) return;
         advance(nowNs);
         decayVol += size;
         count(kind, size);
-        if (state == State.IDLE && decayVol >= s.startVolumeThreshold) {
+        if (state == State.IDLE && decayVol >= thresholdOf(s, kind)) {
             state = State.POTENTIAL;
             startNs = nowNs;
             startLevel = level;
@@ -64,7 +64,7 @@ public final class EventTracker {
 
     /** Event of the other kind: only counted, never adds volume (zone statistics). */
     public synchronized void onForeignEvent(Zone.Kind other, int size, long nowNs) {
-        if (size < settings.get().minEventSize) return;
+        if (size < minSizeOf(settings.get(), other)) return;
         advance(nowNs);
         if (state != State.IDLE || decayVol > EPS) count(other, size);
     }
@@ -92,6 +92,14 @@ public final class EventTracker {
             stopCount = icebergCount = 0;
             stopVol = icebergVol = 0;
         }
+    }
+
+    private static int minSizeOf(ZoneSettings s, Zone.Kind k) {
+        return k == Zone.Kind.STOP ? s.stopMinEventSize : s.iceMinEventSize;
+    }
+
+    private static double thresholdOf(ZoneSettings s, Zone.Kind k) {
+        return k == Zone.Kind.STOP ? s.stopStartVolumeThreshold : s.iceStartVolumeThreshold;
     }
 
     private void freeze(long nowNs) {

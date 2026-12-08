@@ -32,8 +32,11 @@ final class SettingsPanels {
     private final JComboBox<ZoneSettings.EventSource> sourceCombo = new JComboBox<>(ZoneSettings.EventSource.values());
     private final JCheckBox enableStops = new JCheckBox("Stop-Zonen aktiv");
     private final JCheckBox enableIcebergs = new JCheckBox("Iceberg-Zonen aktiv");
-    private final JSpinner minSize = intSpinner(5, 1, 100000, 1);
-    private final JSpinner threshold = doubleSpinner(60, 1, 10000000, 5);
+    private final JSpinner stopMinSize = intSpinner(5, 1, 100000, 1);
+    private final JSpinner stopThreshold = doubleSpinner(60, 1, 10000000, 5);
+    private final JSpinner iceMinSize = intSpinner(1, 1, 100000, 1);
+    private final JSpinner iceThreshold = doubleSpinner(10, 1, 10000000, 5);
+    private final JSpinner fontSize = intSpinner(14, 8, 40, 1);
     private final JSpinner duration = doubleSpinner(3, 0, 3600, 0.5);
     private final JSpinner halfLife = doubleSpinner(5, 0.1, 3600, 0.5);
     private final JSpinner resetRatio = doubleSpinner(60, 1, 99, 5);
@@ -72,8 +75,10 @@ final class SettingsPanels {
                 : "Verbindung zu 'Stops&Icebergs On-Chart': NICHT verbunden (dieses Add-on aktivieren, dann Fenster neu öffnen)"),
                 0, row, 2);
         row++;
-        row = addRow(logic, row, "Min Event Size (Kontrakte):", minSize);
-        row = addRow(logic, row, "Start Volume Threshold:", threshold);
+        row = addRow(logic, row, "Stops: Min Event Size (Kontrakte):", stopMinSize);
+        row = addRow(logic, row, "Stops: Start Volume Threshold:", stopThreshold);
+        row = addRow(logic, row, "Icebergs: Min Event Size (Kontrakte):", iceMinSize);
+        row = addRow(logic, row, "Icebergs: Start Volume Threshold:", iceThreshold);
         row = addRow(logic, row, "Min Event Duration (Sek.):", duration);
         row = addRow(logic, row, "Decay Half-Life (Sek.):", halfLife);
         row = addRow(logic, row, "Double-Spike Reset Ratio (%):", resetRatio);
@@ -87,11 +92,12 @@ final class SettingsPanels {
         place(look, enableStops, 0, 0, 4);
         place(look, enableIcebergs, 0, 1, 4);
         place(look, infoLabel, 0, 2, 4);
-        place(look, new JLabel(""), 0, 3, 1);
-        place(look, new JLabel("Farbe"), 1, 3, 1);
-        place(look, new JLabel("Deckkraft %"), 2, 3, 1);
-        place(look, new JLabel("Linienart"), 3, 3, 1);
-        int r = 4;
+        place(look, new JLabel("Schriftgröße Labels:"), 0, 3, 1);
+        place(look, fontSize, 1, 3, 1);
+        place(look, new JLabel("Farbe"), 1, 4, 1);
+        place(look, new JLabel("Deckkraft %"), 2, 4, 1);
+        place(look, new JLabel("Linienart"), 3, 4, 1);
+        int r = 5;
         for (StyleControls sc : new StyleControls[] {stopStyle, iceStyle, atrStyle, textStyle}) {
             place(look, new JLabel(sc.title + ":"), 0, r, 1);
             place(look, sc.colorBtn, 1, r, 1);
@@ -150,7 +156,7 @@ final class SettingsPanels {
         });
 
         // ---- change listeners
-        for (JSpinner sp : new JSpinner[] {minSize, threshold, duration, halfLife, resetRatio, atrLines, atrPeriod, maxZones}) {
+        for (JSpinner sp : new JSpinner[] {stopMinSize, stopThreshold, iceMinSize, iceThreshold, fontSize, duration, halfLife, resetRatio, atrLines, atrPeriod, maxZones}) {
             sp.addChangeListener(e -> changed());
         }
         sourceCombo.addActionListener(e -> changed());
@@ -173,8 +179,11 @@ final class SettingsPanels {
         n.eventSource = (ZoneSettings.EventSource) sourceCombo.getSelectedItem();
         n.enableStops = enableStops.isSelected();
         n.enableIcebergs = enableIcebergs.isSelected();
-        n.minEventSize = ((Number) minSize.getValue()).intValue();
-        n.startVolumeThreshold = ((Number) threshold.getValue()).doubleValue();
+        n.stopMinEventSize = ((Number) stopMinSize.getValue()).intValue();
+        n.stopStartVolumeThreshold = ((Number) stopThreshold.getValue()).doubleValue();
+        n.iceMinEventSize = ((Number) iceMinSize.getValue()).intValue();
+        n.iceStartVolumeThreshold = ((Number) iceThreshold.getValue()).doubleValue();
+        n.labelFontSize = ((Number) fontSize.getValue()).intValue();
         n.minEventDurationSec = ((Number) duration.getValue()).doubleValue();
         n.halfLifeSec = ((Number) halfLife.getValue()).doubleValue();
         n.resetRatioPct = ((Number) resetRatio.getValue()).doubleValue();
@@ -194,8 +203,11 @@ final class SettingsPanels {
         sourceCombo.setSelectedItem(s.eventSource);
         enableStops.setSelected(s.enableStops);
         enableIcebergs.setSelected(s.enableIcebergs);
-        minSize.setValue(Integer.valueOf(s.minEventSize));
-        threshold.setValue(Double.valueOf(s.startVolumeThreshold));
+        stopMinSize.setValue(Integer.valueOf(s.stopMinEventSize));
+        stopThreshold.setValue(Double.valueOf(s.stopStartVolumeThreshold));
+        iceMinSize.setValue(Integer.valueOf(s.iceMinEventSize));
+        iceThreshold.setValue(Double.valueOf(s.iceStartVolumeThreshold));
+        fontSize.setValue(Integer.valueOf(s.labelFontSize));
         duration.setValue(Double.valueOf(s.minEventDurationSec));
         halfLife.setValue(Double.valueOf(s.halfLifeSec));
         resetRatio.setValue(Double.valueOf(s.resetRatioPct));

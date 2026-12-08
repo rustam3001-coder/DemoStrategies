@@ -52,8 +52,11 @@ public final class ZoneSettings {
     public EventSource eventSource = EventSource.BROADCAST;
     public boolean enableStops = true;
     public boolean enableIcebergs = true;
-    public int minEventSize = 5;
-    public double startVolumeThreshold = 60;
+    // separate thresholds per event type
+    public int stopMinEventSize = 5;
+    public double stopStartVolumeThreshold = 60;
+    public int iceMinEventSize = 1;
+    public double iceStartVolumeThreshold = 10;
     public double minEventDurationSec = 3;
     public double halfLifeSec = 5;
     public double resetRatioPct = 60;
@@ -61,6 +64,7 @@ public final class ZoneSettings {
     public int atrPeriod = 14;
     public int maxZones = 40;
     public boolean showInfoLabel = true;
+    public int labelFontSize = 14;
 
     public Style stopZone = new Style(0xFF4646, 22, LineKind.SOLID);
     public Style icebergZone = new Style(0x468CFF, 22, LineKind.SOLID);
@@ -72,8 +76,10 @@ public final class ZoneSettings {
         s.eventSource = eventSource;
         s.enableStops = enableStops;
         s.enableIcebergs = enableIcebergs;
-        s.minEventSize = minEventSize;
-        s.startVolumeThreshold = startVolumeThreshold;
+        s.stopMinEventSize = stopMinEventSize;
+        s.stopStartVolumeThreshold = stopStartVolumeThreshold;
+        s.iceMinEventSize = iceMinEventSize;
+        s.iceStartVolumeThreshold = iceStartVolumeThreshold;
         s.minEventDurationSec = minEventDurationSec;
         s.halfLifeSec = halfLifeSec;
         s.resetRatioPct = resetRatioPct;
@@ -81,6 +87,7 @@ public final class ZoneSettings {
         s.atrPeriod = atrPeriod;
         s.maxZones = maxZones;
         s.showInfoLabel = showInfoLabel;
+        s.labelFontSize = labelFontSize;
         s.stopZone = stopZone.copy();
         s.icebergZone = icebergZone.copy();
         s.atrLine = atrLine.copy();
@@ -93,15 +100,19 @@ public final class ZoneSettings {
     /** Starting points only - not tuned on real data. Adjust to your feed. */
     public static ZoneSettings nqDefault() {
         ZoneSettings s = new ZoneSettings();
-        s.minEventSize = 5;
-        s.startVolumeThreshold = 60;
+        s.stopMinEventSize = 5;
+        s.stopStartVolumeThreshold = 60;
+        s.iceMinEventSize = 1;
+        s.iceStartVolumeThreshold = 10;
         return s;
     }
 
     public static ZoneSettings esDefault() {
         ZoneSettings s = new ZoneSettings();
-        s.minEventSize = 10;
-        s.startVolumeThreshold = 150;
+        s.stopMinEventSize = 10;
+        s.stopStartVolumeThreshold = 150;
+        s.iceMinEventSize = 1;
+        s.iceStartVolumeThreshold = 20;
         return s;
     }
 
@@ -118,8 +129,10 @@ public final class ZoneSettings {
         p.setProperty("eventSource", eventSource.name());
         p.setProperty("enableStops", "" + enableStops);
         p.setProperty("enableIcebergs", "" + enableIcebergs);
-        p.setProperty("minEventSize", "" + minEventSize);
-        p.setProperty("startVolumeThreshold", "" + startVolumeThreshold);
+        p.setProperty("stopMinEventSize", "" + stopMinEventSize);
+        p.setProperty("stopStartVolumeThreshold", "" + stopStartVolumeThreshold);
+        p.setProperty("iceMinEventSize", "" + iceMinEventSize);
+        p.setProperty("iceStartVolumeThreshold", "" + iceStartVolumeThreshold);
         p.setProperty("minEventDurationSec", "" + minEventDurationSec);
         p.setProperty("halfLifeSec", "" + halfLifeSec);
         p.setProperty("resetRatioPct", "" + resetRatioPct);
@@ -127,6 +140,7 @@ public final class ZoneSettings {
         p.setProperty("atrPeriod", "" + atrPeriod);
         p.setProperty("maxZones", "" + maxZones);
         p.setProperty("showInfoLabel", "" + showInfoLabel);
+        p.setProperty("labelFontSize", "" + labelFontSize);
         putStyle(p, "stopZone", stopZone);
         putStyle(p, "icebergZone", icebergZone);
         putStyle(p, "atrLine", atrLine);
@@ -143,8 +157,13 @@ public final class ZoneSettings {
         } catch (RuntimeException ignored) { }
         s.enableStops = getBool(p, "enableStops", s.enableStops);
         s.enableIcebergs = getBool(p, "enableIcebergs", s.enableIcebergs);
-        s.minEventSize = Math.max(1, getInt(p, "minEventSize", s.minEventSize));
-        s.startVolumeThreshold = Math.max(1, getDouble(p, "startVolumeThreshold", s.startVolumeThreshold));
+        // old files had one shared value: it becomes the stop value, icebergs keep their own default
+        int oldMin = getInt(p, "minEventSize", s.stopMinEventSize);
+        double oldThr = getDouble(p, "startVolumeThreshold", s.stopStartVolumeThreshold);
+        s.stopMinEventSize = Math.max(1, getInt(p, "stopMinEventSize", oldMin));
+        s.stopStartVolumeThreshold = Math.max(1, getDouble(p, "stopStartVolumeThreshold", oldThr));
+        s.iceMinEventSize = Math.max(1, getInt(p, "iceMinEventSize", s.iceMinEventSize));
+        s.iceStartVolumeThreshold = Math.max(1, getDouble(p, "iceStartVolumeThreshold", s.iceStartVolumeThreshold));
         s.minEventDurationSec = Math.max(0, getDouble(p, "minEventDurationSec", s.minEventDurationSec));
         s.halfLifeSec = Math.max(0.1, getDouble(p, "halfLifeSec", s.halfLifeSec));
         s.resetRatioPct = Math.max(1, Math.min(99, getDouble(p, "resetRatioPct", s.resetRatioPct)));
@@ -152,6 +171,7 @@ public final class ZoneSettings {
         s.atrPeriod = Math.max(1, getInt(p, "atrPeriod", s.atrPeriod));
         s.maxZones = Math.max(1, getInt(p, "maxZones", s.maxZones));
         s.showInfoLabel = getBool(p, "showInfoLabel", s.showInfoLabel);
+        s.labelFontSize = Math.max(8, Math.min(40, getInt(p, "labelFontSize", s.labelFontSize)));
         s.stopZone = getStyle(p, "stopZone", s.stopZone);
         s.icebergZone = getStyle(p, "icebergZone", s.icebergZone);
         s.atrLine = getStyle(p, "atrLine", s.atrLine);
