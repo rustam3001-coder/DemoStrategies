@@ -1,20 +1,22 @@
 package velox.api.layer1.addons.zones;
 
-/** A frozen price zone. All coordinates are price levels (ticks) and nanosecond timestamps - never pixels. */
+/** A price zone. All coordinates are price levels (ticks) and nanosecond timestamps - never pixels. */
 public final class Zone {
     public enum Kind { STOP, ICEBERG }
 
     public final long id;
     public final Kind origin;
     public final long startTimeNs;
-    public final double lowLevel;
-    public final double highLevel;
-    /** ATR in price levels, frozen at the moment the zone was closed. */
+    /** ATR in price levels, frozen when the zone was created. */
     public final double frozenAtrLevels;
-    public final int stopCount;
-    public final long stopVolume;
-    public final int icebergCount;
-    public final long icebergVolume;
+
+    // may grow when a later trigger is merged into this zone
+    public volatile double lowLevel;
+    public volatile double highLevel;
+    public volatile int stopCount;
+    public volatile long stopVolume;
+    public volatile int icebergCount;
+    public volatile long icebergVolume;
 
     private volatile long endTimeNs;
     private volatile boolean autoExtending = true;
@@ -43,5 +45,15 @@ public final class Zone {
     public void cutAt(long timeNs) {
         endTimeNs = Math.max(startTimeNs, timeNs);
         autoExtending = false;
+    }
+
+    /** Widens this zone by a later trigger at the same place; statistics only ever grow. */
+    public synchronized void mergeFrom(Zone o) {
+        lowLevel = Math.min(lowLevel, o.lowLevel);
+        highLevel = Math.max(highLevel, o.highLevel);
+        stopCount = Math.max(stopCount, o.stopCount);
+        stopVolume = Math.max(stopVolume, o.stopVolume);
+        icebergCount = Math.max(icebergCount, o.icebergCount);
+        icebergVolume = Math.max(icebergVolume, o.icebergVolume);
     }
 }

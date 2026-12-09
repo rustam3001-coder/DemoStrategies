@@ -36,7 +36,7 @@ final class SitEventSource {
 
     interface Sink {
         /** @param rawSize size exactly as sent by the provider (divide by the instrument's size multiplier for contracts) */
-        void onEvent(String alias, Zone.Kind kind, int priceLevel, int rawSize, boolean bid, long timeNs);
+        void onEvent(String alias, Zone.Kind kind, int priceLevel, int rawSize, boolean bid, long timeNs, String dedupKey);
     }
 
     private final BroadcasterConsumer broadcaster;
@@ -45,6 +45,8 @@ final class SitEventSource {
     private final AtomicBoolean started = new AtomicBoolean(false);
     private final Set<String> aliases = ConcurrentHashMap.newKeySet();
     private final Set<String> subscribed = ConcurrentHashMap.newKeySet();
+    private final Set<String> loggedUnknownClasses = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean firstEventLogged = new AtomicBoolean(false);
 
     SitEventSource(Layer1ApiProvider provider, String addonName, Class<?> ownerClass, Sink sink) {
         this.sink = sink;
@@ -106,6 +108,7 @@ final class SitEventSource {
 
     private void subscribe(String alias) {
         if (!connected.get() || !subscribed.add(alias)) return;
+        Log.info("ZonesAddon: subscribing to live events of " + alias);
         broadcaster.subscribeToLiveData(PROVIDER_NAME, alias, new LiveEventListener() {
             @Override
             public void giveEvent(Object o) {
@@ -117,15 +120,25 @@ final class SitEventSource {
     private void handle(String alias, Object o) {
         try {
             String cn = o.getClass().getName();
+            if (firstEventLogged.compareAndSet(false, true)) {
+                Log.info("ZonesAddon: first broadcast event received, class=" + cn);
+            }
             EventInterface ev;
+            Zone.Kind kind;
             if (IcebergEvent.class.getName().equals(cn)) {
                 ev = CastUtilities.castObject(o, IcebergEvent.class);
                 if (!countsAsIceberg(ev.getType())) return;
-                sink.onEvent(alias, Zone.Kind.ICEBERG, ev.getPrice(), ev.getSize(), ev.isBid(), ((IcebergEvent) ev).getTime());
+                kind = Zone.Kind.ICEBERG;
             } else if (StopEvent.class.getName().equals(cn)) {
                 ev = CastUtilities.castObject(o, StopEvent.class);
-                sink.onEvent(alias, Zone.Kind.STOP, ev.getPrice(), ev.getSize(), ev.isBid(), ((StopEvent) ev).getTime());
+                kind = Zone.Kind.STOP;
+            } else {
+                if (loggedUnknownClasses.add(cn)) Log.info("ZonesAddon: ignoring unknown broadcast event class " + cn);
+                return;
             }
+            String key = kind + "|" + ev.getType() + "|" + ev.getOrderId() + "|" + ev.getTime() + "|" + ev.getPrice()
+                    + "|" + ev.getSize() + "|" + ev.isBid();
+            sink.onEvent(alias, kind, ev.getPrice(), ev.getSize(), ev.isBid(), ev.getTime(), key);
         } catch (Exception e) {
             Log.info("ZonesAddon: could not read broadcast event: " + e);
         }

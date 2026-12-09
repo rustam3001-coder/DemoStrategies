@@ -86,7 +86,7 @@ public class ZonesAddon implements
     public ZonesAddon(Layer1ApiProvider provider) {
         this.provider = provider;
         this.sit = new SitEventSource(provider, USER_NAME, getClass(),
-                (alias, kind, priceLevel, rawSize, bid, timeNs) -> state(alias).onBroadcastEvent(kind, priceLevel, rawSize, timeNs));
+                (alias, kind, priceLevel, rawSize, bid, timeNs, key) -> state(alias).onBroadcastEvent(kind, priceLevel, rawSize, timeNs, key));
         ListenableHelper.addListeners(provider, this);
     }
 
@@ -268,7 +268,7 @@ public class ZonesAddon implements
                 boolean sel = z.id == selected;
 
                 // zone rectangle
-                add(solid(argb(zs.rgb, zs.alphaPct)), tx(x1), py(high, 0), tx(x2), py(low, 0));
+                add(solid(argb(zs.rgb, zs.alphaPct)), tx(x1), py(high, 3), tx(x2), py(low, -3)); // 3 px padding so one-tick zones stay visible
 
                 // borders (highlighted when selected)
                 Color edge = sel ? SELECT : argb(zs.rgb, Math.min(100, Math.max(60, zs.alphaPct * 3)));
