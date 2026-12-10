@@ -24,7 +24,7 @@ public final class ZoneSettings {
 
     /** Where stop/iceberg events come from. */
     public enum EventSource {
-        BROADCAST("Stops&Icebergs On-Chart (empfohlen)"), TRADES("Trade-Heuristik (Fallback)");
+        AUTO("Automatisch"), BROADCAST("Nur SIT On-Chart"), TRADES("Nur Trade-Heuristik");
 
         public final String label;
 
@@ -36,7 +36,7 @@ public final class ZoneSettings {
 
     /** Two completely separate calculation methods; only the selected one runs. */
     public enum Mode {
-        EXPONENTIAL("EXPONENTIAL (Halbwertszeit)"), RESET("RESET (Zeitfenster)");
+        EXPONENTIAL("EXPONENTIAL"), RESET("RESET");
 
         public final String label;
 
@@ -61,7 +61,7 @@ public final class ZoneSettings {
         public Style copy() { return new Style(rgb, alphaPct, line); }
     }
 
-    public EventSource eventSource = EventSource.BROADCAST;
+    public EventSource eventSource = EventSource.AUTO;
     public Mode mode = Mode.EXPONENTIAL;
     public boolean enableStops = true;
     public boolean enableIcebergs = true;

@@ -51,7 +51,7 @@ final class SettingsPanels {
     private final JSpinner fontSize = intSpinner(14, 8, 40, 1);
     private final JCheckBox enableStops = new JCheckBox("Stop-Zonen aktiv");
     private final JCheckBox enableIcebergs = new JCheckBox("Iceberg-Zonen aktiv");
-    private final JCheckBox infoLabel = new JCheckBox("Info-Label über Zone anzeigen");
+    private final JCheckBox infoLabel = new JCheckBox("Info-Label anzeigen");
 
     private final StyleControls stopStyle = new StyleControls("Stop-Zonen", true);
     private final StyleControls iceStyle = new StyleControls("Iceberg-Zonen", true);
@@ -77,33 +77,33 @@ final class SettingsPanels {
         int row = 0;
         place(calc, new JLabel("Ereignisquelle:"), 0, row, 1);
         place(calc, sourceCombo, 1, row++, 1);
-        place(calc, new JLabel(sitConnected.getAsBoolean()
-                ? "Verbindung zu 'Stops&Icebergs On-Chart': verbunden"
-                : "Verbindung zu 'Stops&Icebergs On-Chart': NICHT verbunden (dieses Add-on aktivieren, dann Fenster neu öffnen)"),
-                0, row++, 2);
-        place(calc, new JLabel("Berechnungsmodus:"), 0, row, 1);
+        place(calc, new JLabel("<html><body style='width:260px'>" + (sitConnected.getAsBoolean()
+                ? "SIT On-Chart: verbunden"
+                : "SIT On-Chart: NICHT verbunden. Im Modus 'Automatisch' läuft dann die Trade-Heuristik.")
+                + "</body></html>"), 0, row++, 2);
+        place(calc, new JLabel("Modus:"), 0, row, 1);
         place(calc, modeCombo, 1, row++, 1);
-        row = addRow(calc, row, "Preis-Cluster (Ticks):", clusterTicks);
-        row = addRow(calc, row, "Wieder scharf unter (% der Schwelle):", rearmPct);
-        row = addRow(calc, row, "Cooldown (Sek.):", cooldownSec);
-        row = addRow(calc, row, "Stops: Min Event Size (Kontrakte):", stopMinSize);
-        row = addRow(calc, row, "Icebergs: Min Event Size (Kontrakte):", iceMinSize);
+        row = addRow(calc, row, "Cluster (Ticks):", clusterTicks);
+        row = addRow(calc, row, "Wieder scharf (%):", rearmPct);
+        row = addRow(calc, row, "Cooldown (s):", cooldownSec);
+        row = addRow(calc, row, "Stops Min-Größe:", stopMinSize);
+        row = addRow(calc, row, "Icebergs Min-Größe:", iceMinSize);
 
         // ---- exponential
         StrategyPanel expo = new StrategyPanel("EXPONENTIAL");
         expo.setLayout(new GridBagLayout());
         row = 0;
-        row = addRow(expo, row, "Halbwertszeit (Sek.):", halfLife);
-        row = addRow(expo, row, "Stops: Schwellenwert:", stopExpThr);
-        row = addRow(expo, row, "Icebergs: Schwellenwert:", iceExpThr);
+        row = addRow(expo, row, "Halbwertszeit (s):", halfLife);
+        row = addRow(expo, row, "Stops Schwelle:", stopExpThr);
+        row = addRow(expo, row, "Icebergs Schwelle:", iceExpThr);
 
         // ---- reset
         StrategyPanel reset = new StrategyPanel("RESET");
         reset.setLayout(new GridBagLayout());
         row = 0;
-        row = addRow(reset, row, "Zeitfenster (Sek.):", resetWindow);
-        row = addRow(reset, row, "Stops: Schwellenwert:", stopResetThr);
-        row = addRow(reset, row, "Icebergs: Schwellenwert:", iceResetThr);
+        row = addRow(reset, row, "Zeitfenster (s):", resetWindow);
+        row = addRow(reset, row, "Stops Schwelle:", stopResetThr);
+        row = addRow(reset, row, "Icebergs Schwelle:", iceResetThr);
 
         // ---- look
         StrategyPanel look = new StrategyPanel("Darstellung");
@@ -112,13 +112,13 @@ final class SettingsPanels {
         place(look, enableStops, 0, row++, 4);
         place(look, enableIcebergs, 0, row++, 4);
         place(look, infoLabel, 0, row++, 4);
-        row = addRow(look, row, "Number of ATR Lines:", atrLines);
-        row = addRow(look, row, "ATR Period (5-Min Kerzen):", atrPeriod);
-        row = addRow(look, row, "Max Zonen im Chart:", maxZones);
-        row = addRow(look, row, "Schriftgröße Labels:", fontSize);
+        row = addRow(look, row, "ATR-Linien:", atrLines);
+        row = addRow(look, row, "ATR-Periode:", atrPeriod);
+        row = addRow(look, row, "Max Zonen:", maxZones);
+        row = addRow(look, row, "Schriftgröße:", fontSize);
         place(look, new JLabel("Farbe"), 1, row, 1);
-        place(look, new JLabel("Deckkraft %"), 2, row, 1);
-        place(look, new JLabel("Linienart"), 3, row++, 1);
+        place(look, new JLabel("Deckkr. %"), 2, row, 1);
+        place(look, new JLabel("Linie"), 3, row++, 1);
         for (StyleControls sc : new StyleControls[] {stopStyle, iceStyle, atrStyle, textStyle}) {
             place(look, new JLabel(sc.title + ":"), 0, row, 1);
             place(look, sc.colorBtn, 1, row, 1);
@@ -329,13 +329,13 @@ final class SettingsPanels {
 
     private static JSpinner intSpinner(int v, int min, int max, int step) {
         JSpinner sp = new JSpinner(new SpinnerNumberModel(v, min, max, step));
-        sp.setPreferredSize(new java.awt.Dimension(85, 24));
+        sp.setPreferredSize(new java.awt.Dimension(72, 24));
         return sp;
     }
 
     private static JSpinner doubleSpinner(double v, double min, double max, double step) {
         JSpinner sp = new JSpinner(new SpinnerNumberModel(v, min, max, step));
-        sp.setPreferredSize(new java.awt.Dimension(85, 24));
+        sp.setPreferredSize(new java.awt.Dimension(72, 24));
         return sp;
     }
 

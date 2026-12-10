@@ -129,6 +129,7 @@ public class ZonesAddon implements
         InstrumentState st = state(alias);
         st.pips = info.pips;    // tick size in price units (e.g. 0.25 for NQ/ES)
         st.sizeMultiplier = info.sizeMultiplier;
+        st.sitConnected = sit::isConnected;
         sit.addAlias(alias);
     }
 

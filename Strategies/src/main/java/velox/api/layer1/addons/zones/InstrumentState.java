@@ -2,6 +2,7 @@ package velox.api.layer1.addons.zones;
 
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.function.BooleanSupplier;
 
 /** Everything that belongs to one instrument alias. Lives in a static map so it survives chart/add-on re-enable. */
 public final class InstrumentState {
@@ -13,6 +14,8 @@ public final class InstrumentState {
     public volatile double pips = 1.0;            // price per level (tick size)
     public volatile double sizeMultiplier = 1.0;  // raw size / sizeMultiplier = contracts
     public volatile AtrCalculator atr;
+    /** Whether the connection to Bookmap's Stops&Icebergs On-Chart add-on currently stands. */
+    public volatile BooleanSupplier sitConnected = () -> false;
     public final EventTracker stopTracker;
     public final EventTracker icebergTracker;
     public final TradeEventDetector detector;
@@ -31,8 +34,21 @@ public final class InstrumentState {
         this.icebergTracker.setPeer(stopTracker);
         // heuristic fallback: only active when the event source is set to TRADES
         this.detector = new TradeEventDetector((kind, level, size, now) -> {
-            if (settings.eventSource == ZoneSettings.EventSource.TRADES) dispatch(kind, level, size, now);
+            if (useHeuristic()) dispatch(kind, level, size, now);
         });
+    }
+
+    /** AUTO: heuristic only while there is no connection to the SIT add-on. */
+    public boolean useHeuristic() {
+        ZoneSettings.EventSource src = settings.eventSource;
+        return src == ZoneSettings.EventSource.TRADES
+                || (src == ZoneSettings.EventSource.AUTO && !sitConnected.getAsBoolean());
+    }
+
+    public boolean useBroadcast() {
+        ZoneSettings.EventSource src = settings.eventSource;
+        return src == ZoneSettings.EventSource.BROADCAST
+                || (src == ZoneSettings.EventSource.AUTO && sitConnected.getAsBoolean());
     }
 
     private void dispatch(Zone.Kind kind, double level, int size, long now) {
@@ -59,7 +75,7 @@ public final class InstrumentState {
 
     /** Event from Bookmap's Stops&Icebergs On-Chart add-on (raw size as broadcast). */
     public void onBroadcastEvent(Zone.Kind kind, int priceLevel, int rawSize, long timeNs, String dedupKey) {
-        if (settings.eventSource != ZoneSettings.EventSource.BROADCAST) return;
+        if (!useBroadcast()) return;
         if (!firstTime(dedupKey)) return;
         int contracts = (int) Math.round(rawSize / Math.max(1e-9, sizeMultiplier));
         dispatch(kind, priceLevel, contracts, timeNs);
