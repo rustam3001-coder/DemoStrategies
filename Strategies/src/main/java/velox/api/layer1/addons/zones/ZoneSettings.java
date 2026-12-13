@@ -24,7 +24,8 @@ public final class ZoneSettings {
 
     /** Where stop/iceberg events come from. */
     public enum EventSource {
-        AUTO("Automatisch"), BROADCAST("Nur SIT On-Chart"), TRADES("Nur Trade-Heuristik");
+        AUTO("Automatisch (SIT, dann MBO, dann Heuristik)"), BROADCAST("Nur SIT On-Chart"),
+        MBO("Nur eigene MBO-Erkennung"), TRADES("Nur Trade-Heuristik");
 
         public final String label;
 
@@ -86,6 +87,14 @@ public final class ZoneSettings {
     public double stopResetThreshold = 60;
     public double iceResetThreshold = 10;
 
+    // own MBO detection (EventSource MBO, or AUTO without SIT)
+    public int mboRunMinSize = 25;       // stop run: minimum contracts of one aggressor run
+    public int mboRunMinLevels = 6;      // stop run: minimum price span in ticks (high - low + 1)
+    public int mboRunGapMs = 50;         // stop run: pause that ends a run
+    public int mboIceMinReloads = 3;     // iceberg: reloads before the first report
+    public int mboIceReloadMs = 300;     // iceberg: max delay between execution and refill
+    public double mboIceWindowSec = 5;   // iceberg: max pause between steps of one sequence
+
     public int numAtrLines = 2;
     public int atrPeriod = 14;
     public int maxZones = 40;
@@ -123,6 +132,12 @@ public final class ZoneSettings {
         s.resetWindowSec = resetWindowSec;
         s.stopResetThreshold = stopResetThreshold;
         s.iceResetThreshold = iceResetThreshold;
+        s.mboRunMinSize = mboRunMinSize;
+        s.mboRunMinLevels = mboRunMinLevels;
+        s.mboRunGapMs = mboRunGapMs;
+        s.mboIceMinReloads = mboIceMinReloads;
+        s.mboIceReloadMs = mboIceReloadMs;
+        s.mboIceWindowSec = mboIceWindowSec;
         s.numAtrLines = numAtrLines;
         s.atrPeriod = atrPeriod;
         s.maxZones = maxZones;
@@ -147,6 +162,8 @@ public final class ZoneSettings {
         s.iceMinEventSize = 1;
         s.iceExpThreshold = 10;
         s.iceResetThreshold = 10;
+        s.mboRunMinSize = 25;        // assumption, not tuned
+        s.mboRunMinLevels = 6;       // 1.5 points
         return s;
     }
 
@@ -159,6 +176,8 @@ public final class ZoneSettings {
         s.iceMinEventSize = 1;
         s.iceExpThreshold = 20;
         s.iceResetThreshold = 20;
+        s.mboRunMinSize = 50;        // assumption, not tuned
+        s.mboRunMinLevels = 4;       // 1 point
         return s;
     }
 
@@ -187,6 +206,12 @@ public final class ZoneSettings {
         p.setProperty("resetWindowSec", "" + resetWindowSec);
         p.setProperty("stopResetThreshold", "" + stopResetThreshold);
         p.setProperty("iceResetThreshold", "" + iceResetThreshold);
+        p.setProperty("mboRunMinSize", "" + mboRunMinSize);
+        p.setProperty("mboRunMinLevels", "" + mboRunMinLevels);
+        p.setProperty("mboRunGapMs", "" + mboRunGapMs);
+        p.setProperty("mboIceMinReloads", "" + mboIceMinReloads);
+        p.setProperty("mboIceReloadMs", "" + mboIceReloadMs);
+        p.setProperty("mboIceWindowSec", "" + mboIceWindowSec);
         p.setProperty("numAtrLines", "" + numAtrLines);
         p.setProperty("atrPeriod", "" + atrPeriod);
         p.setProperty("maxZones", "" + maxZones);
@@ -211,6 +236,12 @@ public final class ZoneSettings {
         s.cooldownSec = Math.max(0, getDouble(p, "cooldownSec", s.cooldownSec));
         s.halfLifeSec = Math.max(0.1, getDouble(p, "halfLifeSec", s.halfLifeSec));
         s.resetWindowSec = Math.max(1, getDouble(p, "resetWindowSec", s.resetWindowSec));
+        s.mboRunMinSize = Math.max(1, getInt(p, "mboRunMinSize", s.mboRunMinSize));
+        s.mboRunMinLevels = Math.max(1, getInt(p, "mboRunMinLevels", s.mboRunMinLevels));
+        s.mboRunGapMs = Math.max(1, getInt(p, "mboRunGapMs", s.mboRunGapMs));
+        s.mboIceMinReloads = Math.max(1, getInt(p, "mboIceMinReloads", s.mboIceMinReloads));
+        s.mboIceReloadMs = Math.max(1, getInt(p, "mboIceReloadMs", s.mboIceReloadMs));
+        s.mboIceWindowSec = Math.max(0.1, getDouble(p, "mboIceWindowSec", s.mboIceWindowSec));
         s.numAtrLines = Math.max(0, Math.min(6, getInt(p, "numAtrLines", s.numAtrLines)));
         s.atrPeriod = Math.max(1, getInt(p, "atrPeriod", s.atrPeriod));
         s.maxZones = Math.max(1, getInt(p, "maxZones", s.maxZones));

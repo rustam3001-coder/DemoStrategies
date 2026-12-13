@@ -45,6 +45,13 @@ final class SettingsPanels {
     private final JSpinner stopResetThr = doubleSpinner(60, 1, 10000000, 5);
     private final JSpinner iceResetThr = doubleSpinner(10, 1, 10000000, 5);
 
+    private final JSpinner mboRunMinSize = intSpinner(25, 1, 100000, 5);
+    private final JSpinner mboRunMinLevels = intSpinner(6, 1, 1000, 1);
+    private final JSpinner mboRunGapMs = intSpinner(50, 1, 10000, 10);
+    private final JSpinner mboIceMinReloads = intSpinner(3, 1, 1000, 1);
+    private final JSpinner mboIceReloadMs = intSpinner(300, 1, 10000, 50);
+    private final JSpinner mboIceWindowSec = doubleSpinner(5, 0.1, 600, 1);
+
     private final JSpinner atrLines = intSpinner(2, 0, 6, 1);
     private final JSpinner atrPeriod = intSpinner(14, 1, 200, 1);
     private final JSpinner maxZones = intSpinner(40, 1, 500, 5);
@@ -79,7 +86,8 @@ final class SettingsPanels {
         place(calc, sourceCombo, 1, row++, 1);
         place(calc, new JLabel("<html><body style='width:260px'>" + (sitConnected.getAsBoolean()
                 ? "SIT On-Chart: verbunden"
-                : "SIT On-Chart: NICHT verbunden. Im Modus 'Automatisch' läuft dann die Trade-Heuristik.")
+                : "SIT On-Chart: NICHT verbunden. Im Modus 'Automatisch' läuft dann die eigene MBO-Erkennung, sonst die Trade-Heuristik.")
+                + "<br>" + (st.mboSeen ? "MBO-Daten: werden empfangen." : "MBO-Daten: bisher keine empfangen.")
                 + "</body></html>"), 0, row++, 2);
         place(calc, new JLabel("Modus:"), 0, row, 1);
         place(calc, modeCombo, 1, row++, 1);
@@ -104,6 +112,17 @@ final class SettingsPanels {
         row = addRow(reset, row, "Zeitfenster (s):", resetWindow);
         row = addRow(reset, row, "Stops Schwelle:", stopResetThr);
         row = addRow(reset, row, "Icebergs Schwelle:", iceResetThr);
+
+        // ---- own MBO detection
+        StrategyPanel mboPanel = new StrategyPanel("Eigene MBO-Erkennung");
+        mboPanel.setLayout(new GridBagLayout());
+        row = 0;
+        row = addRow(mboPanel, row, "Stop-Run Min-Größe:", mboRunMinSize);
+        row = addRow(mboPanel, row, "Stop-Run Min-Levels:", mboRunMinLevels);
+        row = addRow(mboPanel, row, "Stop-Run Pause (ms):", mboRunGapMs);
+        row = addRow(mboPanel, row, "Iceberg Min-Nachladungen:", mboIceMinReloads);
+        row = addRow(mboPanel, row, "Iceberg Nachlade-Zeit (ms):", mboIceReloadMs);
+        row = addRow(mboPanel, row, "Iceberg Sequenz-Fenster (s):", mboIceWindowSec);
 
         // ---- look
         StrategyPanel look = new StrategyPanel("Darstellung");
@@ -178,7 +197,8 @@ final class SettingsPanels {
 
         // ---- change listeners
         for (JSpinner sp : new JSpinner[] {clusterTicks, rearmPct, cooldownSec, stopMinSize, iceMinSize, halfLife,
-                stopExpThr, iceExpThr, resetWindow, stopResetThr, iceResetThr, atrLines, atrPeriod, maxZones, fontSize}) {
+                stopExpThr, iceExpThr, resetWindow, stopResetThr, iceResetThr,
+                mboRunMinSize, mboRunMinLevels, mboRunGapMs, mboIceMinReloads, mboIceReloadMs, mboIceWindowSec, atrLines, atrPeriod, maxZones, fontSize}) {
             sp.addChangeListener(e -> changed());
         }
         sourceCombo.addActionListener(e -> changed());
@@ -188,7 +208,7 @@ final class SettingsPanels {
         infoLabel.addActionListener(e -> changed());
 
         updateEnabled();
-        return new StrategyPanel[] {calc, expo, reset, look, presets};
+        return new StrategyPanel[] {calc, expo, reset, mboPanel, look, presets};
     }
 
     // ------------------------------------------------------------------ model <-> controls
@@ -227,6 +247,12 @@ final class SettingsPanels {
         n.resetWindowSec = num(resetWindow).doubleValue();
         n.stopResetThreshold = num(stopResetThr).doubleValue();
         n.iceResetThreshold = num(iceResetThr).doubleValue();
+        n.mboRunMinSize = num(mboRunMinSize).intValue();
+        n.mboRunMinLevels = num(mboRunMinLevels).intValue();
+        n.mboRunGapMs = num(mboRunGapMs).intValue();
+        n.mboIceMinReloads = num(mboIceMinReloads).intValue();
+        n.mboIceReloadMs = num(mboIceReloadMs).intValue();
+        n.mboIceWindowSec = num(mboIceWindowSec).doubleValue();
         n.numAtrLines = num(atrLines).intValue();
         n.atrPeriod = num(atrPeriod).intValue();
         n.maxZones = num(maxZones).intValue();
@@ -256,6 +282,12 @@ final class SettingsPanels {
         resetWindow.setValue(Double.valueOf(s.resetWindowSec));
         stopResetThr.setValue(Double.valueOf(s.stopResetThreshold));
         iceResetThr.setValue(Double.valueOf(s.iceResetThreshold));
+        mboRunMinSize.setValue(Integer.valueOf(s.mboRunMinSize));
+        mboRunMinLevels.setValue(Integer.valueOf(s.mboRunMinLevels));
+        mboRunGapMs.setValue(Integer.valueOf(s.mboRunGapMs));
+        mboIceMinReloads.setValue(Integer.valueOf(s.mboIceMinReloads));
+        mboIceReloadMs.setValue(Integer.valueOf(s.mboIceReloadMs));
+        mboIceWindowSec.setValue(Double.valueOf(s.mboIceWindowSec));
         atrLines.setValue(Integer.valueOf(s.numAtrLines));
         atrPeriod.setValue(Integer.valueOf(s.atrPeriod));
         maxZones.setValue(Integer.valueOf(s.maxZones));

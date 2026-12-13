@@ -79,28 +79,50 @@ public final class EventTracker {
     /** Own-kind event. Events below the minimum size are ignored. */
     public void onEvent(double level, int size, long nowNs) {
         synchronized (lock) {
-            ZoneSettings s = settings.get();
-            if (size < s.minEventSizeFor(kind)) return;
-            syncConfig(s);
-            long now = Math.max(nowNs, lastNs);
-            lastNs = now;
-
-            long b = bucketOf(level, s.clusterTicks);
-            Bucket bk = buckets.computeIfAbsent(b, k -> new Bucket());
-            touch(bk, now, s);
-            if (bk.count == 0) bk.firstNs = now;
-            bk.value += size;
-            bk.count++;
-            bk.volume += size;
-            bk.minLevel = Math.min(bk.minLevel, level);
-            bk.maxLevel = Math.max(bk.maxLevel, level);
-
-            // the new volume also belongs to the clusters centred on the neighbouring buckets
-            for (long c = b - 1; c <= b + 1; c++) {
-                if (evaluate(c, now, s)) break;
-            }
-            maybePrune(now, s);
+            if (size < settings.get().minEventSizeFor(kind)) return;
+            accept(level, level, level, size, nowNs);
         }
+    }
+
+    /**
+     * Event without the per-event minimum size. Used by the MBO detector: iceberg refills are small one by one, and a
+     * stop run has already passed its own size/level test in the detector.
+     */
+    public void onUnfilteredEvent(double level, int size, long nowNs) {
+        synchronized (lock) {
+            accept(level, level, level, size, nowNs);
+        }
+    }
+
+    /** Like {@link #onUnfilteredEvent}, for an event that covers the levels {@code lowLevel..highLevel}; the volume counts at {@code atLevel}. */
+    public void onRangeEvent(double lowLevel, double highLevel, double atLevel, int size, long nowNs) {
+        synchronized (lock) {
+            accept(lowLevel, highLevel, atLevel, size, nowNs);
+        }
+    }
+
+    /** Caller holds the lock. */
+    private void accept(double lowLevel, double highLevel, double atLevel, int size, long nowNs) {
+        ZoneSettings s = settings.get();
+        syncConfig(s);
+        long now = Math.max(nowNs, lastNs);
+        lastNs = now;
+
+        long b = bucketOf(atLevel, s.clusterTicks);
+        Bucket bk = buckets.computeIfAbsent(b, k -> new Bucket());
+        touch(bk, now, s);
+        if (bk.count == 0) bk.firstNs = now;
+        bk.value += size;
+        bk.count++;
+        bk.volume += size;
+        bk.minLevel = Math.min(bk.minLevel, lowLevel);
+        bk.maxLevel = Math.max(bk.maxLevel, highLevel);
+
+        // the new volume also belongs to the clusters centred on the neighbouring buckets
+        for (long c = b - 1; c <= b + 1; c++) {
+            if (evaluate(c, now, s)) break;
+        }
+        maybePrune(now, s);
     }
 
     /** Housekeeping, called regularly (every trade): re-arm clusters and drop empty buckets. */

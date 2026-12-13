@@ -4,6 +4,8 @@ import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.function.BooleanSupplier;
 
+import velox.api.layer1.common.Log;
+
 /** Everything that belongs to one instrument alias. Lives in a static map so it survives chart/add-on re-enable. */
 public final class InstrumentState {
     private static final int DEDUP_CAPACITY = 8192;
@@ -19,6 +21,11 @@ public final class InstrumentState {
     public final EventTracker stopTracker;
     public final EventTracker icebergTracker;
     public final TradeEventDetector detector;
+    public final MboEventDetector mbo;
+    /** Sticky: set when the first MBO event of this instrument arrived (BMD data and some feeds never send any). */
+    public volatile boolean mboSeen;
+    private volatile boolean tradeInfoLogged;
+    private volatile long lastDiagNs;
     public volatile long addonStartNs = System.currentTimeMillis() * 1_000_000L;
 
     private final Object lock = new Object();     // shared by both trackers (they read each other's statistics)
@@ -36,13 +43,31 @@ public final class InstrumentState {
         this.detector = new TradeEventDetector((kind, level, size, now) -> {
             if (useHeuristic()) dispatch(kind, level, size, now);
         });
+        this.mbo = new MboEventDetector(new MboEventDetector.Sink() {
+            @Override
+            public void onStopRun(double lowLevel, double highLevel, double endLevel, int contracts, boolean buy, long timeNs) {
+                if (useMbo() && settings.enableStops) stopTracker.onRangeEvent(lowLevel, highLevel, endLevel, contracts, timeNs);
+            }
+
+            @Override
+            public void onIceberg(double level, int contracts, boolean passiveIsBid, long timeNs) {
+                if (useMbo() && settings.enableIcebergs) icebergTracker.onUnfilteredEvent(level, contracts, timeNs);
+            }
+        }, () -> settings, () -> sizeMultiplier);
     }
 
-    /** AUTO: heuristic only while there is no connection to the SIT add-on. */
+    /** AUTO: heuristic only while neither the SIT add-on is connected nor MBO data has been seen. */
     public boolean useHeuristic() {
         ZoneSettings.EventSource src = settings.eventSource;
         return src == ZoneSettings.EventSource.TRADES
-                || (src == ZoneSettings.EventSource.AUTO && !sitConnected.getAsBoolean());
+                || (src == ZoneSettings.EventSource.AUTO && !sitConnected.getAsBoolean() && !mboSeen);
+    }
+
+    /** AUTO: own MBO detection when SIT is not connected and the feed delivers MBO events. */
+    public boolean useMbo() {
+        ZoneSettings.EventSource src = settings.eventSource;
+        return src == ZoneSettings.EventSource.MBO
+                || (src == ZoneSettings.EventSource.AUTO && !sitConnected.getAsBoolean() && mboSeen);
     }
 
     public boolean useBroadcast() {
@@ -82,10 +107,46 @@ public final class InstrumentState {
     }
 
     public void onTrade(double level, int size, boolean bidAggressor, long nowNs) {
+        onTrade(level, size, bidAggressor, nowNs, null, null, false, false);
+    }
+
+    /** Trade with the order ids / execution flags of Bookmap's TradeInfo (all may be null/false depending on the feed). */
+    public void onTrade(double level, int size, boolean bidAggressor, long nowNs, String aggressorOrderId,
+            String passiveOrderId, boolean execStart, boolean execEnd) {
         atr.onTrade(nowNs, level);
         stopTracker.advance(nowNs);
         icebergTracker.advance(nowNs);
         detector.onTrade(level, size, bidAggressor, nowNs);
+        mbo.onTrade(level, size, bidAggressor, aggressorOrderId, passiveOrderId, execStart, execEnd, nowNs);
+        if (!tradeInfoLogged) {
+            tradeInfoLogged = true;
+            Log.info("ZonesAddon[" + alias + "]: first trade info aggressorOrderId=" + aggressorOrderId
+                    + " passiveOrderId=" + passiveOrderId + " execStart=" + execStart + " execEnd=" + execEnd);
+        }
+        logDiagnostics(nowNs);
+    }
+
+    public void onMboSend(String orderId, boolean isBid, int price, int size, long nowNs) {
+        if (!mboSeen) {
+            mboSeen = true;
+            Log.info("ZonesAddon[" + alias + "]: first MBO event received (own MBO detection available)");
+        }
+        mbo.onMboSend(orderId, isBid, price, size, nowNs);
+    }
+
+    public void onMboReplace(String orderId, int price, int size, long nowNs) {
+        mbo.onMboReplace(orderId, price, size, nowNs);
+    }
+
+    public void onMboCancel(String orderId, long nowNs) {
+        mbo.onMboCancel(orderId, nowNs);
+    }
+
+    /** One line per minute in the Bookmap log: lets you check which feed data the MBO detection really gets. */
+    private void logDiagnostics(long nowNs) {
+        if (!mboSeen || nowNs - lastDiagNs < 60_000_000_000L) return;
+        lastDiagNs = nowNs;
+        Log.info("ZonesAddon[" + alias + "]: " + mbo.diagnostics());
     }
 
     /** Replaces the settings of THIS instrument only, persists them and triggers a repaint. */

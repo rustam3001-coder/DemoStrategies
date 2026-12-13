@@ -24,6 +24,7 @@ import velox.api.layer1.Layer1ApiAdminAdapter;
 import velox.api.layer1.Layer1ApiDataAdapter;
 import velox.api.layer1.Layer1ApiFinishable;
 import velox.api.layer1.Layer1ApiInstrumentAdapter;
+import velox.api.layer1.Layer1ApiMboDataAdapter;
 import velox.api.layer1.Layer1ApiProvider;
 import velox.api.layer1.Layer1CustomPanelsGetter;
 import velox.api.layer1.annotations.Layer1ApiVersion;
@@ -68,6 +69,7 @@ import velox.gui.StrategyPanel;
 public class ZonesAddon implements
         Layer1ApiAdminAdapter,
         Layer1ApiDataAdapter,
+        Layer1ApiMboDataAdapter,
         Layer1ApiInstrumentAdapter,
         Layer1ApiFinishable,
         Layer1CustomPanelsGetter,
@@ -149,7 +151,29 @@ public class ZonesAddon implements
         InstrumentState st = state(alias);
         long now = provider.getCurrentTime();
         if (now < st.addonStartNs) st.addonStartNs = now;
-        st.onTrade(price, size, tradeInfo.isBidAggressor, now);
+        if (tradeInfo == null) {
+            st.onTrade(price, size, false, now);
+        } else {
+            st.onTrade(price, size, tradeInfo.isBidAggressor, now, tradeInfo.aggressorOrderId, tradeInfo.passiveOrderId,
+                    tradeInfo.isExecutionStart, tradeInfo.isExecutionEnd);
+        }
+    }
+
+    // ---------------------------------------------------------------- MBO events (own stop/iceberg detection)
+
+    @Override
+    public void onMboSend(String alias, String orderId, boolean isBid, int price, int size) {
+        state(alias).onMboSend(orderId, isBid, price, size, provider.getCurrentTime());
+    }
+
+    @Override
+    public void onMboReplace(String alias, String orderId, int price, int size) {
+        state(alias).onMboReplace(orderId, price, size, provider.getCurrentTime());
+    }
+
+    @Override
+    public void onMboCancel(String alias, String orderId) {
+        state(alias).onMboCancel(orderId, provider.getCurrentTime());
     }
 
     // ---------------------------------------------------------------- settings panel
