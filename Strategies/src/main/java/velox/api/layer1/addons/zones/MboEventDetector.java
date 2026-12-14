@@ -97,6 +97,9 @@ public final class MboEventDetector {
     private long cSend, cReplace, cCancel, cUnknownReplace, cUnknownCancel;
     private long cTrades, cAggId, cPassId, cPassIdKnown, cExecStart, cExecEnd;
     private long cRunsClosed, cRunsQualified, cRefillCandidates, cReloads, cReverse, cIceEmits, cStopEmits;
+    private long cRunsSizeOk, cRunsSpanOk;
+    private double maxRunSize;
+    private long maxRunSpan;
     private boolean ordersOverflowLogged;
 
     public MboEventDetector(Sink sink, Supplier<ZoneSettings> settings, DoubleSupplier sizeMultiplier) {
@@ -168,7 +171,15 @@ public final class MboEventDetector {
         closeIdleRuns(now, s);
 
         // ---- stop run bundling
-        String key = hasAgg ? "A" + aggressorOrderId : (bidAggressor ? "SB" : "SA");
+        String key;
+        if (hasAgg) {
+            key = "A" + aggressorOrderId;
+        } else {
+            // Live data (Rithmic, 14.12.2026): about a third of the trades carry no order ids, and their number equals the
+            // number of trades flagged execEnd. Such a trade is attached to the newest open run of the same side.
+            key = newestOpenRunKey(bidAggressor, now, s);
+            if (key == null) key = bidAggressor ? "SB" : "SA";
+        }
         Run r = runs.get(key);
         if (r != null && now - r.lastNs > gapNs(s)) {
             closeRun(r, s);
@@ -279,9 +290,27 @@ public final class MboEventDetector {
         }
     }
 
+    private String newestOpenRunKey(boolean buy, long now, ZoneSettings s) {
+        String best = null;
+        long bestNs = Long.MIN_VALUE;
+        long gap = gapNs(s);
+        for (Map.Entry<String, Run> e : runs.entrySet()) {
+            Run r = e.getValue();
+            if (r.buy == buy && now - r.lastNs <= gap && r.lastNs >= bestNs) {
+                bestNs = r.lastNs;
+                best = e.getKey();
+            }
+        }
+        return best;
+    }
+
     private void closeRun(Run r, ZoneSettings s) {
         cRunsClosed++;
         long span = r.hi - r.lo + 1;
+        if (r.size > maxRunSize) maxRunSize = r.size;
+        if (span > maxRunSpan) maxRunSpan = span;
+        if (r.size >= s.mboRunMinSize) cRunsSizeOk++;
+        if (span >= s.mboRunMinLevels) cRunsSpanOk++;
         if (r.size >= s.mboRunMinSize && span >= s.mboRunMinLevels) {
             cRunsQualified++;
             cStopEmits++;
@@ -319,7 +348,9 @@ public final class MboEventDetector {
                 + (ordersOverflowLogged ? " BOOK-OVERFLOW" : "") + "] "
                 + "trades[n=" + cTrades + " aggId=" + cAggId + " passId=" + cPassId + " passIdInBook=" + cPassIdKnown
                 + " execStart=" + cExecStart + " execEnd=" + cExecEnd + "] "
-                + "stops[runs=" + cRunsClosed + " qualified=" + cRunsQualified + " emitted=" + cStopEmits + "] "
+                + "stops[runs=" + cRunsClosed + " qualified=" + cRunsQualified + " emitted=" + cStopEmits
+                + " sizeOk=" + cRunsSizeOk + " spanOk=" + cRunsSpanOk + " maxSize=" + Math.round(maxRunSize)
+                + " maxSpan=" + maxRunSpan + "] "
                 + "icebergs[refillCandidates=" + cRefillCandidates + " reloads=" + cReloads + " bookFirst=" + cReverse
                 + " emitted=" + cIceEmits + " levels=" + levels.size() + "]";
     }

@@ -25,6 +25,7 @@ public final class InstrumentState {
     /** Sticky: set when the first MBO event of this instrument arrived (BMD data and some feeds never send any). */
     public volatile boolean mboSeen;
     private volatile boolean tradeInfoLogged;
+    private int tradeSamplesLeft = 30;
     private volatile long lastDiagNs;
     public volatile long addonStartNs = System.currentTimeMillis() * 1_000_000L;
 
@@ -122,6 +123,11 @@ public final class InstrumentState {
             tradeInfoLogged = true;
             Log.info("ZonesAddon[" + alias + "]: first trade info aggressorOrderId=" + aggressorOrderId
                     + " passiveOrderId=" + passiveOrderId + " execStart=" + execStart + " execEnd=" + execEnd);
+        }
+        if (mboSeen && tradeSamplesLeft > 0) {
+            tradeSamplesLeft--;
+            Log.info("ZonesAddon[" + alias + "]: trade sample price=" + level + " size=" + size + " bidAggressor=" + bidAggressor
+                    + " agg=" + aggressorOrderId + " passive=" + passiveOrderId + " start=" + execStart + " end=" + execEnd);
         }
         logDiagnostics(nowNs);
     }
