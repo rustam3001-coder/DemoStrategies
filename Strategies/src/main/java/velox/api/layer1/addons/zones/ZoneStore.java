@@ -4,7 +4,10 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Thread-safe zone list. Written from the data threads and the UI thread, read from the UI thread. */
+/**
+ * Thread-safe zone list. Written from the data threads and the UI thread, read from the UI thread.
+ * Zones are never removed automatically - only {@link #remove(long)} deletes one.
+ */
 public final class ZoneStore {
     private final CopyOnWriteArrayList<Zone> zones = new CopyOnWriteArrayList<>();
     private final AtomicLong version = new AtomicLong();
@@ -13,38 +16,36 @@ public final class ZoneStore {
 
     public long nextId() { return ids.incrementAndGet(); }
 
-    public synchronized void add(Zone z, int maxZones) {
-        zones.add(z);
-        while (zones.size() > Math.max(1, maxZones)) {
-            Zone oldest = zones.get(0);
-            zones.remove(oldest);
-            if (oldest.id == selectedId) selectedId = -1;
-        }
-        version.incrementAndGet();
-    }
-
     /**
-     * Adds the zone, unless a still auto-extending zone of the same origin lies at the same place
-     * (overlapping or at most {@code slackLevels} away, combined height at most {@code maxHeightLevels}).
-     * In that case the existing zone is widened instead, so one event never produces stacked duplicates.
-     * Zones the user has cut are treated as closed and are never merged into.
+     * Adds a new zone.
+     * <ul>
+     * <li>Merge (automatic zones only): if a zone with the same kind, side and EXACTLY the same upper and lower edge is
+     *     still open to the right, no new zone is made; the open zone just takes over the statistics.</li>
+     * <li>Otherwise, when {@code autoCut} is on, every existing zone (automatic and manual, every kind) is cut where the
+     *     new zone starts. Cutting never deletes and never merges.</li>
+     * </ul>
      *
-     * @return true if merged into an existing zone
+     * @param creationNs time at which the zone came into existence (end of the spike / moment of drawing)
+     * @return true if the zone was added, false if it was merged into an existing open zone
      */
-    public synchronized boolean addOrMerge(Zone z, int maxZones, double slackLevels, double maxHeightLevels) {
-        for (int i = zones.size() - 1; i >= 0; i--) {
-            Zone e = zones.get(i);
-            if (e.origin != z.origin || !e.isAutoExtending()) continue;
-            boolean near = z.lowLevel <= e.highLevel + slackLevels && z.highLevel >= e.lowLevel - slackLevels;
-            double height = Math.max(e.highLevel, z.highLevel) - Math.min(e.lowLevel, z.lowLevel);
-            if (near && height <= maxHeightLevels) {
-                e.mergeFrom(z);
-                version.incrementAndGet();
-                return true;
+    public synchronized boolean addZone(Zone z, boolean autoCut, long creationNs) {
+        if (!z.manual) {
+            for (Zone e : zones) {
+                if (e.kind == z.kind && e.side == z.side && e.isOpen()
+                        && e.lowLevel == z.lowLevel && e.highLevel == z.highLevel) {
+                    e.count += z.count;
+                    e.volume += z.volume;
+                    version.incrementAndGet();
+                    return false;
+                }
             }
         }
-        add(z, maxZones);
-        return false;
+        if (autoCut) {
+            for (Zone e : zones) e.cutForNewZone(z.startNs, creationNs);
+        }
+        zones.add(z);
+        version.incrementAndGet();
+        return true;
     }
 
     public synchronized void remove(long id) {
@@ -54,12 +55,25 @@ public final class ZoneStore {
     }
 
     public List<Zone> snapshot() { return zones; } // COW list: iteration is safe
+
+    public Zone byId(long id) {
+        for (Zone z : zones) if (z.id == id) return z;
+        return null;
+    }
+
     public long version() { return version.get(); }
+
     public void touch() { version.incrementAndGet(); }
+
     public long getSelectedId() { return selectedId; }
-    public void setSelectedId(long id) { selectedId = id; version.incrementAndGet(); }
-    public boolean hasAutoExtending() {
-        for (Zone z : zones) if (z.isAutoExtending()) return true;
+
+    public void setSelectedId(long id) {
+        selectedId = id;
+        version.incrementAndGet();
+    }
+
+    public boolean hasOpenZone() {
+        for (Zone z : zones) if (z.isOpen()) return true;
         return false;
     }
 }

@@ -18,9 +18,7 @@ public final class InstrumentState {
     public volatile AtrCalculator atr;
     /** Whether the connection to Bookmap's Stops&Icebergs On-Chart add-on currently stands. */
     public volatile BooleanSupplier sitConnected = () -> false;
-    public final EventTracker stopTracker;
-    public final EventTracker icebergTracker;
-    public final TradeEventDetector detector;
+    public final SpikeEngine engine;
     public final MboEventDetector mbo;
     /** Sticky: set when the first MBO event of this instrument arrived (BMD data and some feeds never send any). */
     public volatile boolean mboSeen;
@@ -29,42 +27,29 @@ public final class InstrumentState {
     private volatile long lastDiagNs;
     public volatile long addonStartNs = System.currentTimeMillis() * 1_000_000L;
 
-    private final Object lock = new Object();     // shared by both trackers (they read each other's statistics)
     private final LinkedHashSet<String> seenEvents = new LinkedHashSet<>();
 
     public InstrumentState(String alias) {
         this.alias = alias;
         this.settings = ZoneSettings.load(alias);
-        this.atr = new AtrCalculator(settings.atrPeriod);
-        this.stopTracker = new EventTracker(Zone.Kind.STOP, store, () -> settings, () -> atr.current(), lock);
-        this.icebergTracker = new EventTracker(Zone.Kind.ICEBERG, store, () -> settings, () -> atr.current(), lock);
-        this.stopTracker.setPeer(icebergTracker);
-        this.icebergTracker.setPeer(stopTracker);
-        // heuristic fallback: only active when the event source is set to TRADES
-        this.detector = new TradeEventDetector((kind, level, size, now) -> {
-            if (useHeuristic()) dispatch(kind, level, size, now);
-        });
+        this.atr = new AtrCalculator(settings.atrPeriod, settings.atrMinutes);
+        this.engine = new SpikeEngine(() -> settings, store, () -> atr.current());
         this.mbo = new MboEventDetector(new MboEventDetector.Sink() {
             @Override
-            public void onStopRun(double lowLevel, double highLevel, double endLevel, int contracts, boolean buy, long timeNs) {
-                if (useMbo() && settings.enableStops) stopTracker.onRangeEvent(lowLevel, highLevel, endLevel, contracts, timeNs);
+            public void onStopRun(double lowLevel, double highLevel, double endLevel, int contracts, boolean buy,
+                    long startNs, long endNs) {
+                if (useMbo()) engine.onEvent(Zone.Kind.STOP, buy ? Zone.Side.BUY : Zone.Side.SELL, startNs, contracts, endLevel);
             }
 
             @Override
-            public void onIceberg(double level, int contracts, boolean passiveIsBid, long timeNs) {
-                if (useMbo() && settings.enableIcebergs) icebergTracker.onUnfilteredEvent(level, contracts, timeNs);
+            public void onIceberg(double level, int contracts, int reloads, boolean passiveIsBid, long timeNs) {
+                if (useMbo()) engine.onEvent(Zone.Kind.ICEBERG, passiveIsBid ? Zone.Side.BUY : Zone.Side.SELL, timeNs,
+                        contracts, level);
             }
         }, () -> settings, () -> sizeMultiplier);
     }
 
-    /** AUTO: heuristic only while neither the SIT add-on is connected nor MBO data has been seen. */
-    public boolean useHeuristic() {
-        ZoneSettings.EventSource src = settings.eventSource;
-        return src == ZoneSettings.EventSource.TRADES
-                || (src == ZoneSettings.EventSource.AUTO && !sitConnected.getAsBoolean() && !mboSeen);
-    }
-
-    /** AUTO: own MBO detection when SIT is not connected and the feed delivers MBO events. */
+    /** AUTO: SI while the SI connection stands, otherwise own MBO detection once the feed delivered MBO events. */
     public boolean useMbo() {
         ZoneSettings.EventSource src = settings.eventSource;
         return src == ZoneSettings.EventSource.MBO
@@ -75,15 +60,6 @@ public final class InstrumentState {
         ZoneSettings.EventSource src = settings.eventSource;
         return src == ZoneSettings.EventSource.BROADCAST
                 || (src == ZoneSettings.EventSource.AUTO && sitConnected.getAsBoolean());
-    }
-
-    private void dispatch(Zone.Kind kind, double level, int size, long now) {
-        ZoneSettings s = settings;
-        if (kind == Zone.Kind.STOP) {
-            if (s.enableStops) stopTracker.onEvent(level, size, now);
-        } else {
-            if (s.enableIcebergs) icebergTracker.onEvent(level, size, now);
-        }
     }
 
     /** True the first time a key is seen; repeated events (replays, resends) return false. */
@@ -99,25 +75,22 @@ public final class InstrumentState {
         }
     }
 
-    /** Event from Bookmap's Stops&Icebergs On-Chart add-on (raw size as broadcast). */
-    public void onBroadcastEvent(Zone.Kind kind, int priceLevel, int rawSize, long timeNs, String dedupKey) {
+    /**
+     * Event from Bookmap's Stops&Icebergs On-Chart add-on (raw size as broadcast). The side is taken from the event's
+     * isBid flag: Buy Stop / Buy Iceberg when true. (Assumption - to be checked against real SI data.)
+     */
+    public void onBroadcastEvent(Zone.Kind kind, int priceLevel, int rawSize, boolean isBid, long timeNs, String dedupKey) {
         if (!useBroadcast()) return;
         if (!firstTime(dedupKey)) return;
-        int contracts = (int) Math.round(rawSize / Math.max(1e-9, sizeMultiplier));
-        dispatch(kind, priceLevel, contracts, timeNs);
+        double contracts = rawSize / Math.max(1e-9, sizeMultiplier);
+        engine.onEvent(kind, isBid ? Zone.Side.BUY : Zone.Side.SELL, timeNs, contracts, priceLevel);
     }
 
-    public void onTrade(double level, int size, boolean bidAggressor, long nowNs) {
-        onTrade(level, size, bidAggressor, nowNs, null, null, false, false);
-    }
-
-    /** Trade with the order ids / execution flags of Bookmap's TradeInfo (all may be null/false depending on the feed). */
+    /** Trade with the order ids / execution flags of Bookmap's TradeInfo (ids may be null depending on the feed). */
     public void onTrade(double level, int size, boolean bidAggressor, long nowNs, String aggressorOrderId,
             String passiveOrderId, boolean execStart, boolean execEnd) {
         atr.onTrade(nowNs, level);
-        stopTracker.advance(nowNs);
-        icebergTracker.advance(nowNs);
-        detector.onTrade(level, size, bidAggressor, nowNs);
+        if (size > 0) engine.onTrade(nowNs, level);
         mbo.onTrade(level, size, bidAggressor, aggressorOrderId, passiveOrderId, execStart, execEnd, nowNs);
         if (!tradeInfoLogged) {
             tradeInfoLogged = true;
@@ -138,6 +111,7 @@ public final class InstrumentState {
             Log.info("ZonesAddon[" + alias + "]: first MBO event received (own MBO detection available)");
         }
         mbo.onMboSend(orderId, isBid, price, size, nowNs);
+        engine.advance(nowNs);
     }
 
     public void onMboReplace(String orderId, int price, int size, long nowNs) {
@@ -148,18 +122,19 @@ public final class InstrumentState {
         mbo.onMboCancel(orderId, nowNs);
     }
 
-    /** One line per minute in the Bookmap log: lets you check which feed data the MBO detection really gets. */
+    /** One line per minute in the Bookmap log: lets you check which feed data the detection really gets. */
     private void logDiagnostics(long nowNs) {
-        if (!mboSeen || nowNs - lastDiagNs < 60_000_000_000L) return;
+        if (nowNs - lastDiagNs < 60_000_000_000L) return;
         lastDiagNs = nowNs;
-        Log.info("ZonesAddon[" + alias + "]: " + mbo.diagnostics());
+        Log.info("ZonesAddon[" + alias + "]: " + (mboSeen ? mbo.diagnostics() + " " : "") + engine.diagnostics());
     }
 
-    /** Replaces the settings of THIS instrument only, persists them and triggers a repaint. */
+    /** Replaces the settings of THIS instrument only and saves them. */
     public void applySettings(ZoneSettings s) {
-        boolean periodChanged = s.atrPeriod != settings.atrPeriod;
-        settings = s;
-        if (periodChanged) atr = new AtrCalculator(s.atrPeriod);
+        this.settings = s;
+        if (atr.period() != s.atrPeriod || atr.candleMinutes() != s.atrMinutes) {
+            this.atr = new AtrCalculator(s.atrPeriod, s.atrMinutes);
+        }
         s.save(alias);
         store.touch();
     }

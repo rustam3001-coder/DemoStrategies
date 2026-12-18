@@ -1,14 +1,13 @@
 package velox.api.layer1.addons.zones;
 
 /**
- * Live 5-minute ATR built from trades, with immediate warm-up:
+ * Live ATR built from trades, with immediate warm-up:
  * - during the first (still open) candle: its current high-low range
  * - after N closed candles: simple average of the TRs seen so far (1..N), then Wilder smoothing.
- * All values are in price levels (ticks).
+ * All values are in price levels (ticks). Candle length and period are configurable.
  */
 public final class AtrCalculator {
-    private static final long CANDLE_NS = 5L * 60L * 1_000_000_000L;
-
+    private final long candleNs;
     private final int period;
     private long bucket = Long.MIN_VALUE;
     private double high, low, close;
@@ -17,10 +16,19 @@ public final class AtrCalculator {
     private int closedCount;
     private double atr;
 
-    public AtrCalculator(int period) { this.period = Math.max(1, period); }
+    public AtrCalculator(int period) { this(period, 5); }
+
+    public AtrCalculator(int period, int candleMinutes) {
+        this.period = Math.max(1, period);
+        this.candleNs = Math.max(1, candleMinutes) * 60L * 1_000_000_000L;
+    }
+
+    public int period() { return period; }
+
+    public long candleMinutes() { return candleNs / 60_000_000_000L; }
 
     public synchronized void onTrade(long timeNs, double level) {
-        long b = Math.floorDiv(timeNs, CANDLE_NS);
+        long b = Math.floorDiv(timeNs, candleNs);
         if (bucket == Long.MIN_VALUE) {
             open(b, level);
         } else if (b != bucket) {

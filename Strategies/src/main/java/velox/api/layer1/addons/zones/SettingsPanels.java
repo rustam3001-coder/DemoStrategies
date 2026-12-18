@@ -6,6 +6,8 @@ import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.image.BufferedImage;
 import java.util.function.BooleanSupplier;
 
@@ -18,6 +20,7 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
+import javax.swing.JTextField;
 import javax.swing.SpinnerNumberModel;
 
 import velox.gui.StrategyPanel;
@@ -30,38 +33,36 @@ final class SettingsPanels {
     private boolean updating;
 
     private final JComboBox<ZoneSettings.EventSource> sourceCombo = new JComboBox<>(ZoneSettings.EventSource.values());
-    private final JComboBox<ZoneSettings.Mode> modeCombo = new JComboBox<>(ZoneSettings.Mode.values());
-    private final JSpinner clusterTicks = intSpinner(8, 1, 1000, 1);
-    private final JSpinner rearmPct = doubleSpinner(50, 1, 99, 5);
-    private final JSpinner cooldownSec = doubleSpinner(10, 0, 3600, 1);
-    private final JSpinner stopMinSize = intSpinner(5, 1, 100000, 1);
-    private final JSpinner iceMinSize = intSpinner(1, 1, 100000, 1);
+    private final JSpinner stopMinValue = intSpinner(100, 1, 1000000, 10);
+    private final JSpinner iceMinValue = intSpinner(100, 1, 1000000, 10);
+    private final JSpinner stopSpikeSec = doubleSpinner(3, 0.1, 3600, 1);
+    private final JSpinner iceSpikeSec = doubleSpinner(30, 0.1, 3600, 5);
+    private final JCheckBox autoCut = new JCheckBox("Neue Zone cuttet alle vorherigen Zonen automatisch");
+    private final JCheckBox extendRight = new JCheckBox("Neue Zonen nach rechts verlängern (bis die nächste Zone sie cuttet)");
+    private final JTextField keyBuyIce = keyField();
+    private final JTextField keySellIce = keyField();
+    private final JTextField keyBuyStop = keyField();
+    private final JTextField keySellStop = keyField();
 
-    private final JSpinner halfLife = doubleSpinner(5, 0.1, 3600, 0.5);
-    private final JSpinner stopExpThr = doubleSpinner(60, 1, 10000000, 5);
-    private final JSpinner iceExpThr = doubleSpinner(10, 1, 10000000, 5);
-
-    private final JSpinner resetWindow = doubleSpinner(30, 1, 86400, 5);
-    private final JSpinner stopResetThr = doubleSpinner(60, 1, 10000000, 5);
-    private final JSpinner iceResetThr = doubleSpinner(10, 1, 10000000, 5);
-
-    private final JSpinner mboRunMinSize = intSpinner(25, 1, 100000, 5);
     private final JSpinner mboRunMinLevels = intSpinner(6, 1, 1000, 1);
     private final JSpinner mboRunGapMs = intSpinner(50, 1, 10000, 10);
     private final JSpinner mboIceMinReloads = intSpinner(3, 1, 1000, 1);
     private final JSpinner mboIceReloadMs = intSpinner(300, 1, 10000, 50);
     private final JSpinner mboIceWindowSec = doubleSpinner(5, 0.1, 600, 1);
 
-    private final JSpinner atrLines = intSpinner(2, 0, 6, 1);
+    private final JCheckBox atrEnabled = new JCheckBox("ATR-Linien anzeigen");
+    private final JSpinner atrMinutes = intSpinner(5, 1, 240, 1);
     private final JSpinner atrPeriod = intSpinner(14, 1, 200, 1);
-    private final JSpinner maxZones = intSpinner(40, 1, 500, 5);
+    private final JTextField atrMultipliers = new JTextField("1, 2", 10);
+    private final JComboBox<ZoneSettings.LineKind> buyLine = new JComboBox<>(ZoneSettings.LineKind.values());
+    private final JComboBox<ZoneSettings.LineKind> sellLine = new JComboBox<>(ZoneSettings.LineKind.values());
     private final JSpinner fontSize = intSpinner(14, 8, 40, 1);
-    private final JCheckBox enableStops = new JCheckBox("Stop-Zonen aktiv");
-    private final JCheckBox enableIcebergs = new JCheckBox("Iceberg-Zonen aktiv");
+    private final JCheckBox enableStops = new JCheckBox("Stops aktiv");
+    private final JCheckBox enableIcebergs = new JCheckBox("Icebergs aktiv");
     private final JCheckBox infoLabel = new JCheckBox("Info-Label anzeigen");
 
-    private final StyleControls stopStyle = new StyleControls("Stop-Zonen", true);
-    private final StyleControls iceStyle = new StyleControls("Iceberg-Zonen", true);
+    private final StyleControls stopStyle = new StyleControls("Stop-Zonen (pink)", false);
+    private final StyleControls iceStyle = new StyleControls("Iceberg-Zonen (blau)", false);
     private final StyleControls atrStyle = new StyleControls("ATR-Linien", true);
     private final StyleControls textStyle = new StyleControls("Label-Text", false);
 
@@ -78,46 +79,51 @@ final class SettingsPanels {
         refreshPresets(null);
         updating = false;
 
-        // ---- calculation
-        StrategyPanel calc = new StrategyPanel("Berechnung (" + st.alias + ")");
+        // ---- source and spikes
+        StrategyPanel calc = new StrategyPanel("Spikes (" + st.alias + ")");
         calc.setLayout(new GridBagLayout());
         int row = 0;
         place(calc, new JLabel("Ereignisquelle:"), 0, row, 1);
         place(calc, sourceCombo, 1, row++, 1);
-        place(calc, new JLabel("<html><body style='width:260px'>" + (sitConnected.getAsBoolean()
-                ? "SIT On-Chart: verbunden"
-                : "SIT On-Chart: NICHT verbunden. Im Modus 'Automatisch' läuft dann die eigene MBO-Erkennung, sonst die Trade-Heuristik.")
+        place(calc, new JLabel("<html><body style='width:300px'>" + (sitConnected.getAsBoolean()
+                ? "SI On-Chart: verbunden."
+                : "SI On-Chart: NICHT verbunden (Freigabe durch Bookmap nötig). 'Automatisch' nutzt dann die eigene MBO-Erkennung, eine Näherung und nicht das Ergebnis des Sub-Charts.")
                 + "<br>" + (st.mboSeen ? "MBO-Daten: werden empfangen." : "MBO-Daten: bisher keine empfangen.")
+                + "<br>Die Spike-Einstellungen des Sub-Charts kann das Add-on nicht auslesen: bitte hier dieselben Werte eintragen."
                 + "</body></html>"), 0, row++, 2);
-        place(calc, new JLabel("Modus:"), 0, row, 1);
-        place(calc, modeCombo, 1, row++, 1);
-        row = addRow(calc, row, "Cluster (Ticks):", clusterTicks);
-        row = addRow(calc, row, "Wieder scharf (%):", rearmPct);
-        row = addRow(calc, row, "Cooldown (s):", cooldownSec);
-        row = addRow(calc, row, "Stops Min-Größe:", stopMinSize);
-        row = addRow(calc, row, "Icebergs Min-Größe:", iceMinSize);
+        place(calc, enableStops, 0, row++, 2);
+        row = addRow(calc, row, "Stops: Mindestwert (Kontrakte):", stopMinValue);
+        row = addRow(calc, row, "Stops: Spike-Dauer (s):", stopSpikeSec);
+        place(calc, enableIcebergs, 0, row++, 2);
+        row = addRow(calc, row, "Icebergs: Mindestwert (Kontrakte):", iceMinValue);
+        row = addRow(calc, row, "Icebergs: Spike-Dauer (s):", iceSpikeSec);
 
-        // ---- exponential
-        StrategyPanel expo = new StrategyPanel("EXPONENTIAL");
-        expo.setLayout(new GridBagLayout());
+        // ---- zone behaviour and keys
+        StrategyPanel behaviour = new StrategyPanel("Zonen-Verhalten und Tasten");
+        behaviour.setLayout(new GridBagLayout());
         row = 0;
-        row = addRow(expo, row, "Halbwertszeit (s):", halfLife);
-        row = addRow(expo, row, "Stops Schwelle:", stopExpThr);
-        row = addRow(expo, row, "Icebergs Schwelle:", iceExpThr);
+        place(behaviour, autoCut, 0, row++, 2);
+        place(behaviour, extendRight, 0, row++, 2);
+        place(behaviour, new JLabel("<html><body style='width:300px'>Manuell zeichnen: Taste drücken, dann im Chart klicken, gedrückt halten, ziehen, loslassen. Höhe ändern: T oder B halten und Mausrad.</body></html>"), 0, row++, 2);
+        row = addRow(behaviour, row, "Buy Iceberg (blau, durchgezogen):", keyBuyIce);
+        row = addRow(behaviour, row, "Sell Iceberg (blau, gestrichelt):", keySellIce);
+        row = addRow(behaviour, row, "Buy Stop (pink, durchgezogen):", keyBuyStop);
+        row = addRow(behaviour, row, "Sell Stop (pink, gestrichelt):", keySellStop);
 
-        // ---- reset
-        StrategyPanel reset = new StrategyPanel("RESET");
-        reset.setLayout(new GridBagLayout());
+        // ---- ATR
+        StrategyPanel atrPanel = new StrategyPanel("ATR");
+        atrPanel.setLayout(new GridBagLayout());
         row = 0;
-        row = addRow(reset, row, "Zeitfenster (s):", resetWindow);
-        row = addRow(reset, row, "Stops Schwelle:", stopResetThr);
-        row = addRow(reset, row, "Icebergs Schwelle:", iceResetThr);
+        place(atrPanel, atrEnabled, 0, row++, 2);
+        row = addRow(atrPanel, row, "Zeitrahmen (Minuten):", atrMinutes);
+        row = addRow(atrPanel, row, "Periode:", atrPeriod);
+        place(atrPanel, new JLabel("Multiplikatoren (Anzahl = Einträge):"), 0, row, 1);
+        place(atrPanel, atrMultipliers, 1, row++, 1);
 
         // ---- own MBO detection
-        StrategyPanel mboPanel = new StrategyPanel("Eigene MBO-Erkennung");
+        StrategyPanel mboPanel = new StrategyPanel("Eigene MBO-Erkennung (Näherung)");
         mboPanel.setLayout(new GridBagLayout());
         row = 0;
-        row = addRow(mboPanel, row, "Stop-Run Min-Größe:", mboRunMinSize);
         row = addRow(mboPanel, row, "Stop-Run Min-Levels:", mboRunMinLevels);
         row = addRow(mboPanel, row, "Stop-Run Pause (ms):", mboRunGapMs);
         row = addRow(mboPanel, row, "Iceberg Min-Nachladungen:", mboIceMinReloads);
@@ -128,13 +134,12 @@ final class SettingsPanels {
         StrategyPanel look = new StrategyPanel("Darstellung");
         look.setLayout(new GridBagLayout());
         row = 0;
-        place(look, enableStops, 0, row++, 4);
-        place(look, enableIcebergs, 0, row++, 4);
         place(look, infoLabel, 0, row++, 4);
-        row = addRow(look, row, "ATR-Linien:", atrLines);
-        row = addRow(look, row, "ATR-Periode:", atrPeriod);
-        row = addRow(look, row, "Max Zonen:", maxZones);
         row = addRow(look, row, "Schriftgröße:", fontSize);
+        place(look, new JLabel("Linie Buy:"), 0, row, 1);
+        place(look, buyLine, 1, row++, 2);
+        place(look, new JLabel("Linie Sell:"), 0, row, 1);
+        place(look, sellLine, 1, row++, 2);
         place(look, new JLabel("Farbe"), 1, row, 1);
         place(look, new JLabel("Deckkr. %"), 2, row, 1);
         place(look, new JLabel("Linie"), 3, row++, 1);
@@ -196,68 +201,63 @@ final class SettingsPanels {
         });
 
         // ---- change listeners
-        for (JSpinner sp : new JSpinner[] {clusterTicks, rearmPct, cooldownSec, stopMinSize, iceMinSize, halfLife,
-                stopExpThr, iceExpThr, resetWindow, stopResetThr, iceResetThr,
-                mboRunMinSize, mboRunMinLevels, mboRunGapMs, mboIceMinReloads, mboIceReloadMs, mboIceWindowSec, atrLines, atrPeriod, maxZones, fontSize}) {
+        for (JSpinner sp : new JSpinner[] {stopMinValue, iceMinValue, stopSpikeSec, iceSpikeSec,
+                mboRunMinLevels, mboRunGapMs, mboIceMinReloads, mboIceReloadMs, mboIceWindowSec,
+                atrMinutes, atrPeriod, fontSize}) {
             sp.addChangeListener(e -> changed());
         }
+        for (JTextField tf : new JTextField[] {keyBuyIce, keySellIce, keyBuyStop, keySellStop, atrMultipliers}) {
+            tf.addActionListener(e -> changed());
+            tf.addFocusListener(new FocusAdapter() {
+                @Override
+                public void focusLost(FocusEvent e) { changed(); }
+            });
+        }
         sourceCombo.addActionListener(e -> changed());
-        modeCombo.addActionListener(e -> changed());
-        enableStops.addActionListener(e -> changed());
-        enableIcebergs.addActionListener(e -> changed());
-        infoLabel.addActionListener(e -> changed());
+        buyLine.addActionListener(e -> changed());
+        sellLine.addActionListener(e -> changed());
+        for (JCheckBox cb : new JCheckBox[] {enableStops, enableIcebergs, infoLabel, autoCut, extendRight, atrEnabled}) {
+            cb.addActionListener(e -> changed());
+        }
 
-        updateEnabled();
-        return new StrategyPanel[] {calc, expo, reset, mboPanel, look, presets};
+        return new StrategyPanel[] {calc, behaviour, atrPanel, mboPanel, look, presets};
     }
 
     // ------------------------------------------------------------------ model <-> controls
 
     private void changed() {
-        updateEnabled();
         if (updating) return;
         st.applySettings(read());
-    }
-
-    /** Only the controls of the selected mode can be edited. */
-    private void updateEnabled() {
-        boolean expo = modeCombo.getSelectedItem() == ZoneSettings.Mode.EXPONENTIAL;
-        halfLife.setEnabled(expo);
-        stopExpThr.setEnabled(expo);
-        iceExpThr.setEnabled(expo);
-        resetWindow.setEnabled(!expo);
-        stopResetThr.setEnabled(!expo);
-        iceResetThr.setEnabled(!expo);
     }
 
     private ZoneSettings read() {
         ZoneSettings n = new ZoneSettings();
         n.eventSource = (ZoneSettings.EventSource) sourceCombo.getSelectedItem();
-        n.mode = (ZoneSettings.Mode) modeCombo.getSelectedItem();
         n.enableStops = enableStops.isSelected();
         n.enableIcebergs = enableIcebergs.isSelected();
-        n.clusterTicks = num(clusterTicks).intValue();
-        n.rearmPct = num(rearmPct).doubleValue();
-        n.cooldownSec = num(cooldownSec).doubleValue();
-        n.stopMinEventSize = num(stopMinSize).intValue();
-        n.iceMinEventSize = num(iceMinSize).intValue();
-        n.halfLifeSec = num(halfLife).doubleValue();
-        n.stopExpThreshold = num(stopExpThr).doubleValue();
-        n.iceExpThreshold = num(iceExpThr).doubleValue();
-        n.resetWindowSec = num(resetWindow).doubleValue();
-        n.stopResetThreshold = num(stopResetThr).doubleValue();
-        n.iceResetThreshold = num(iceResetThr).doubleValue();
-        n.mboRunMinSize = num(mboRunMinSize).intValue();
+        n.stopMinValue = num(stopMinValue).intValue();
+        n.iceMinValue = num(iceMinValue).intValue();
+        n.stopSpikeSec = num(stopSpikeSec).doubleValue();
+        n.iceSpikeSec = num(iceSpikeSec).doubleValue();
+        n.autoCut = autoCut.isSelected();
+        n.extendRight = extendRight.isSelected();
+        n.keyBuyIceberg = keyOr(keyBuyIce, "F1");
+        n.keySellIceberg = keyOr(keySellIce, "F2");
+        n.keyBuyStop = keyOr(keyBuyStop, "F3");
+        n.keySellStop = keyOr(keySellStop, "F4");
         n.mboRunMinLevels = num(mboRunMinLevels).intValue();
         n.mboRunGapMs = num(mboRunGapMs).intValue();
         n.mboIceMinReloads = num(mboIceMinReloads).intValue();
         n.mboIceReloadMs = num(mboIceReloadMs).intValue();
         n.mboIceWindowSec = num(mboIceWindowSec).doubleValue();
-        n.numAtrLines = num(atrLines).intValue();
+        n.atrEnabled = atrEnabled.isSelected();
+        n.atrMinutes = num(atrMinutes).intValue();
         n.atrPeriod = num(atrPeriod).intValue();
-        n.maxZones = num(maxZones).intValue();
+        n.atrMultipliers = atrMultipliers.getText().trim().isEmpty() ? "1, 2" : atrMultipliers.getText().trim();
         n.labelFontSize = num(fontSize).intValue();
         n.showInfoLabel = infoLabel.isSelected();
+        n.buyLine = (ZoneSettings.LineKind) buyLine.getSelectedItem();
+        n.sellLine = (ZoneSettings.LineKind) sellLine.getSelectedItem();
         n.stopZone = stopStyle.read();
         n.icebergZone = iceStyle.read();
         n.atrLine = atrStyle.read();
@@ -268,36 +268,43 @@ final class SettingsPanels {
     /** Callers must set {@code updating = true} around this call. */
     private void write(ZoneSettings s) {
         sourceCombo.setSelectedItem(s.eventSource);
-        modeCombo.setSelectedItem(s.mode);
         enableStops.setSelected(s.enableStops);
         enableIcebergs.setSelected(s.enableIcebergs);
-        clusterTicks.setValue(Integer.valueOf(s.clusterTicks));
-        rearmPct.setValue(Double.valueOf(s.rearmPct));
-        cooldownSec.setValue(Double.valueOf(s.cooldownSec));
-        stopMinSize.setValue(Integer.valueOf(s.stopMinEventSize));
-        iceMinSize.setValue(Integer.valueOf(s.iceMinEventSize));
-        halfLife.setValue(Double.valueOf(s.halfLifeSec));
-        stopExpThr.setValue(Double.valueOf(s.stopExpThreshold));
-        iceExpThr.setValue(Double.valueOf(s.iceExpThreshold));
-        resetWindow.setValue(Double.valueOf(s.resetWindowSec));
-        stopResetThr.setValue(Double.valueOf(s.stopResetThreshold));
-        iceResetThr.setValue(Double.valueOf(s.iceResetThreshold));
-        mboRunMinSize.setValue(Integer.valueOf(s.mboRunMinSize));
+        stopMinValue.setValue(Integer.valueOf(s.stopMinValue));
+        iceMinValue.setValue(Integer.valueOf(s.iceMinValue));
+        stopSpikeSec.setValue(Double.valueOf(s.stopSpikeSec));
+        iceSpikeSec.setValue(Double.valueOf(s.iceSpikeSec));
+        autoCut.setSelected(s.autoCut);
+        extendRight.setSelected(s.extendRight);
+        keyBuyIce.setText(s.keyBuyIceberg);
+        keySellIce.setText(s.keySellIceberg);
+        keyBuyStop.setText(s.keyBuyStop);
+        keySellStop.setText(s.keySellStop);
         mboRunMinLevels.setValue(Integer.valueOf(s.mboRunMinLevels));
         mboRunGapMs.setValue(Integer.valueOf(s.mboRunGapMs));
         mboIceMinReloads.setValue(Integer.valueOf(s.mboIceMinReloads));
         mboIceReloadMs.setValue(Integer.valueOf(s.mboIceReloadMs));
         mboIceWindowSec.setValue(Double.valueOf(s.mboIceWindowSec));
-        atrLines.setValue(Integer.valueOf(s.numAtrLines));
+        atrEnabled.setSelected(s.atrEnabled);
+        atrMinutes.setValue(Integer.valueOf(s.atrMinutes));
         atrPeriod.setValue(Integer.valueOf(s.atrPeriod));
-        maxZones.setValue(Integer.valueOf(s.maxZones));
+        atrMultipliers.setText(s.atrMultipliers);
         fontSize.setValue(Integer.valueOf(s.labelFontSize));
         infoLabel.setSelected(s.showInfoLabel);
+        buyLine.setSelectedItem(s.buyLine);
+        sellLine.setSelectedItem(s.sellLine);
         stopStyle.write(s.stopZone);
         iceStyle.write(s.icebergZone);
         atrStyle.write(s.atrLine);
         textStyle.write(s.labelText);
     }
+
+    private static String keyOr(JTextField f, String def) {
+        String v = f.getText().trim();
+        return v.isEmpty() ? def : v;
+    }
+
+    private static JTextField keyField() { return new JTextField(6); }
 
     private static Number num(JSpinner sp) { return (Number) sp.getValue(); }
 
@@ -371,7 +378,7 @@ final class SettingsPanels {
         return sp;
     }
 
-    private static int addRow(JPanel p, int row, String label, JSpinner sp) {
+    private static int addRow(JPanel p, int row, String label, Component sp) {
         place(p, new JLabel(label), 0, row, 1);
         place(p, sp, 1, row, 1);
         return row + 1;

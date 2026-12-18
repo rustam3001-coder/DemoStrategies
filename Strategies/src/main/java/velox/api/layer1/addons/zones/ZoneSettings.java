@@ -24,24 +24,12 @@ public final class ZoneSettings {
 
     /** Where stop/iceberg events come from. */
     public enum EventSource {
-        AUTO("Automatisch (SIT, dann MBO, dann Heuristik)"), BROADCAST("Nur SIT On-Chart"),
-        MBO("Nur eigene MBO-Erkennung"), TRADES("Nur Trade-Heuristik");
+        AUTO("Automatisch (SI, sonst eigene MBO-Erkennung)"), BROADCAST("Nur SI (Stops&Icebergs On-Chart)"),
+        MBO("Nur eigene MBO-Erkennung (Näherung)");
 
         public final String label;
 
         EventSource(String label) { this.label = label; }
-
-        @Override
-        public String toString() { return label; }
-    }
-
-    /** Two completely separate calculation methods; only the selected one runs. */
-    public enum Mode {
-        EXPONENTIAL("EXPONENTIAL"), RESET("RESET");
-
-        public final String label;
-
-        Mode(String label) { this.label = label; }
 
         @Override
         public String toString() { return label; }
@@ -63,88 +51,104 @@ public final class ZoneSettings {
     }
 
     public EventSource eventSource = EventSource.AUTO;
-    public Mode mode = Mode.EXPONENTIAL;
     public boolean enableStops = true;
     public boolean enableIcebergs = true;
 
-    /** Price cluster width in ticks. Activity is accumulated separately per cluster, never market-wide. */
-    public int clusterTicks = 8;
-    /** A cluster may trigger again only after its value fell below this share of the threshold ... */
-    public double rearmPct = 50;
-    /** ... and after this many seconds. */
-    public double cooldownSec = 10;
+    /** Minimum summed volume (contracts) of a spike; separate for stops and icebergs. */
+    public int stopMinValue = 100;
+    public int iceMinValue = 100;
+    /** Spike duration in seconds (like the reset time of the sub-chart); separate for stops and icebergs. */
+    public double stopSpikeSec = 3;
+    public double iceSpikeSec = 30;
 
-    public int stopMinEventSize = 5;
-    public int iceMinEventSize = 1;
+    /** A new zone cuts all existing zones at its start. */
+    public boolean autoCut = true;
+    /** New automatic zones extend to the right until a later zone cuts them (false: they end with their spike). */
+    public boolean extendRight = true;
 
-    // EXPONENTIAL mode
-    public double halfLifeSec = 5;
-    public double stopExpThreshold = 60;
-    public double iceExpThreshold = 10;
+    /** Key names (as KeyEvent.getKeyText shows them) that arm manual drawing. */
+    public String keyBuyIceberg = "F1";
+    public String keySellIceberg = "F2";
+    public String keyBuyStop = "F3";
+    public String keySellStop = "F4";
 
-    // RESET mode
-    public double resetWindowSec = 30;
-    public double stopResetThreshold = 60;
-    public double iceResetThreshold = 10;
-
-    // own MBO detection (EventSource MBO, or AUTO without SIT)
-    public int mboRunMinSize = 25;       // stop run: minimum contracts of one aggressor run
+    // own MBO detection (approximation, only used when no SI data is available)
     public int mboRunMinLevels = 6;      // stop run: minimum price span in ticks (high - low + 1)
     public int mboRunGapMs = 50;         // stop run: pause that ends a run
     public int mboIceMinReloads = 3;     // iceberg: reloads before the first report
     public int mboIceReloadMs = 300;     // iceberg: max delay between execution and refill
     public double mboIceWindowSec = 5;   // iceberg: max pause between steps of one sequence
 
-    public int numAtrLines = 2;
+    public boolean atrEnabled = true;
+    public int atrMinutes = 5;
     public int atrPeriod = 14;
-    public int maxZones = 40;
+    /** ATR line distances as multiples of the ATR, e.g. "1, 2" = two lines per side. */
+    public String atrMultipliers = "1, 2";
+
     public boolean showInfoLabel = true;
     public int labelFontSize = 14;
 
-    public Style stopZone = new Style(0xFF4646, 22, LineKind.SOLID);
+    /** Colour and opacity per kind (blue = iceberg, pink = stop). The line kind is decided by the side, see below. */
+    public Style stopZone = new Style(0xFF4FA3, 22, LineKind.SOLID);
     public Style icebergZone = new Style(0x468CFF, 22, LineKind.SOLID);
+    public LineKind buyLine = LineKind.SOLID;
+    public LineKind sellLine = LineKind.DASHED;
     public Style atrLine = new Style(0x78DC78, 75, LineKind.SOLID);
     public Style labelText = new Style(0xFFFFFF, 100, LineKind.SOLID);
 
-    public double thresholdFor(Zone.Kind kind) {
-        if (mode == Mode.EXPONENTIAL) return kind == Zone.Kind.STOP ? stopExpThreshold : iceExpThreshold;
-        return kind == Zone.Kind.STOP ? stopResetThreshold : iceResetThreshold;
-    }
+    public int minValueFor(Zone.Kind kind) { return kind == Zone.Kind.STOP ? stopMinValue : iceMinValue; }
 
-    public int minEventSizeFor(Zone.Kind kind) {
-        return kind == Zone.Kind.STOP ? stopMinEventSize : iceMinEventSize;
+    public double spikeSecFor(Zone.Kind kind) { return kind == Zone.Kind.STOP ? stopSpikeSec : iceSpikeSec; }
+
+    public boolean enabled(Zone.Kind kind) { return kind == Zone.Kind.STOP ? enableStops : enableIcebergs; }
+
+    public LineKind lineFor(Zone.Side side) { return side == Zone.Side.BUY ? buyLine : sellLine; }
+
+    /** Parsed ATR multipliers; invalid parts are skipped, at most 8, each in (0, 50]. */
+    public double[] atrMultiplierValues() {
+        java.util.List<Double> out = new java.util.ArrayList<>();
+        for (String part : atrMultipliers.split("[,; ]+")) {
+            if (part.trim().isEmpty()) continue;
+            try {
+                double v = Double.parseDouble(part.trim().replace(',', '.'));
+                if (v > 0 && v <= 50 && out.size() < 8) out.add(v);
+            } catch (NumberFormatException ignored) { }
+        }
+        double[] r = new double[out.size()];
+        for (int i = 0; i < r.length; i++) r[i] = out.get(i);
+        return r;
     }
 
     public ZoneSettings copy() {
         ZoneSettings s = new ZoneSettings();
         s.eventSource = eventSource;
-        s.mode = mode;
         s.enableStops = enableStops;
         s.enableIcebergs = enableIcebergs;
-        s.clusterTicks = clusterTicks;
-        s.rearmPct = rearmPct;
-        s.cooldownSec = cooldownSec;
-        s.stopMinEventSize = stopMinEventSize;
-        s.iceMinEventSize = iceMinEventSize;
-        s.halfLifeSec = halfLifeSec;
-        s.stopExpThreshold = stopExpThreshold;
-        s.iceExpThreshold = iceExpThreshold;
-        s.resetWindowSec = resetWindowSec;
-        s.stopResetThreshold = stopResetThreshold;
-        s.iceResetThreshold = iceResetThreshold;
-        s.mboRunMinSize = mboRunMinSize;
+        s.stopMinValue = stopMinValue;
+        s.iceMinValue = iceMinValue;
+        s.stopSpikeSec = stopSpikeSec;
+        s.iceSpikeSec = iceSpikeSec;
+        s.autoCut = autoCut;
+        s.extendRight = extendRight;
+        s.keyBuyIceberg = keyBuyIceberg;
+        s.keySellIceberg = keySellIceberg;
+        s.keyBuyStop = keyBuyStop;
+        s.keySellStop = keySellStop;
         s.mboRunMinLevels = mboRunMinLevels;
         s.mboRunGapMs = mboRunGapMs;
         s.mboIceMinReloads = mboIceMinReloads;
         s.mboIceReloadMs = mboIceReloadMs;
         s.mboIceWindowSec = mboIceWindowSec;
-        s.numAtrLines = numAtrLines;
+        s.atrEnabled = atrEnabled;
+        s.atrMinutes = atrMinutes;
         s.atrPeriod = atrPeriod;
-        s.maxZones = maxZones;
+        s.atrMultipliers = atrMultipliers;
         s.showInfoLabel = showInfoLabel;
         s.labelFontSize = labelFontSize;
         s.stopZone = stopZone.copy();
         s.icebergZone = icebergZone.copy();
+        s.buyLine = buyLine;
+        s.sellLine = sellLine;
         s.atrLine = atrLine.copy();
         s.labelText = labelText.copy();
         return s;
@@ -155,28 +159,12 @@ public final class ZoneSettings {
     /** Starting points only - not tuned on real data. Adjust to your feed. */
     public static ZoneSettings nqDefault() {
         ZoneSettings s = new ZoneSettings();
-        s.clusterTicks = 8;          // 2 points
-        s.stopMinEventSize = 5;
-        s.stopExpThreshold = 60;
-        s.stopResetThreshold = 60;
-        s.iceMinEventSize = 1;
-        s.iceExpThreshold = 10;
-        s.iceResetThreshold = 10;
-        s.mboRunMinSize = 25;        // assumption, not tuned
         s.mboRunMinLevels = 6;       // 1.5 points
         return s;
     }
 
     public static ZoneSettings esDefault() {
         ZoneSettings s = new ZoneSettings();
-        s.clusterTicks = 4;          // 1 point
-        s.stopMinEventSize = 10;
-        s.stopExpThreshold = 150;
-        s.stopResetThreshold = 150;
-        s.iceMinEventSize = 1;
-        s.iceExpThreshold = 20;
-        s.iceResetThreshold = 20;
-        s.mboRunMinSize = 50;        // assumption, not tuned
         s.mboRunMinLevels = 4;       // 1 point
         return s;
     }
@@ -192,31 +180,31 @@ public final class ZoneSettings {
     public Properties toProperties() {
         Properties p = new Properties();
         p.setProperty("eventSource", eventSource.name());
-        p.setProperty("mode", mode.name());
         p.setProperty("enableStops", "" + enableStops);
         p.setProperty("enableIcebergs", "" + enableIcebergs);
-        p.setProperty("clusterTicks", "" + clusterTicks);
-        p.setProperty("rearmPct", "" + rearmPct);
-        p.setProperty("cooldownSec", "" + cooldownSec);
-        p.setProperty("stopMinEventSize", "" + stopMinEventSize);
-        p.setProperty("iceMinEventSize", "" + iceMinEventSize);
-        p.setProperty("halfLifeSec", "" + halfLifeSec);
-        p.setProperty("stopExpThreshold", "" + stopExpThreshold);
-        p.setProperty("iceExpThreshold", "" + iceExpThreshold);
-        p.setProperty("resetWindowSec", "" + resetWindowSec);
-        p.setProperty("stopResetThreshold", "" + stopResetThreshold);
-        p.setProperty("iceResetThreshold", "" + iceResetThreshold);
-        p.setProperty("mboRunMinSize", "" + mboRunMinSize);
+        p.setProperty("stopMinValue", "" + stopMinValue);
+        p.setProperty("iceMinValue", "" + iceMinValue);
+        p.setProperty("stopSpikeSec", "" + stopSpikeSec);
+        p.setProperty("iceSpikeSec", "" + iceSpikeSec);
+        p.setProperty("autoCut", "" + autoCut);
+        p.setProperty("extendRight", "" + extendRight);
+        p.setProperty("keyBuyIceberg", keyBuyIceberg);
+        p.setProperty("keySellIceberg", keySellIceberg);
+        p.setProperty("keyBuyStop", keyBuyStop);
+        p.setProperty("keySellStop", keySellStop);
         p.setProperty("mboRunMinLevels", "" + mboRunMinLevels);
         p.setProperty("mboRunGapMs", "" + mboRunGapMs);
         p.setProperty("mboIceMinReloads", "" + mboIceMinReloads);
         p.setProperty("mboIceReloadMs", "" + mboIceReloadMs);
         p.setProperty("mboIceWindowSec", "" + mboIceWindowSec);
-        p.setProperty("numAtrLines", "" + numAtrLines);
+        p.setProperty("atrEnabled", "" + atrEnabled);
+        p.setProperty("atrMinutes", "" + atrMinutes);
         p.setProperty("atrPeriod", "" + atrPeriod);
-        p.setProperty("maxZones", "" + maxZones);
+        p.setProperty("atrMultipliers", atrMultipliers);
         p.setProperty("showInfoLabel", "" + showInfoLabel);
         p.setProperty("labelFontSize", "" + labelFontSize);
+        p.setProperty("buyLine", buyLine.name());
+        p.setProperty("sellLine", sellLine.name());
         putStyle(p, "stopZone", stopZone);
         putStyle(p, "icebergZone", icebergZone);
         putStyle(p, "atrLine", atrLine);
@@ -228,46 +216,42 @@ public final class ZoneSettings {
     public static ZoneSettings fromProperties(Properties p, ZoneSettings base) {
         ZoneSettings s = base.copy();
         s.eventSource = getEnum(p, "eventSource", EventSource.class, s.eventSource);
-        s.mode = getEnum(p, "mode", Mode.class, s.mode);
         s.enableStops = getBool(p, "enableStops", s.enableStops);
         s.enableIcebergs = getBool(p, "enableIcebergs", s.enableIcebergs);
-        s.clusterTicks = Math.max(1, getInt(p, "clusterTicks", s.clusterTicks));
-        s.rearmPct = Math.max(1, Math.min(99, getDouble(p, "rearmPct", s.rearmPct)));
-        s.cooldownSec = Math.max(0, getDouble(p, "cooldownSec", s.cooldownSec));
-        s.halfLifeSec = Math.max(0.1, getDouble(p, "halfLifeSec", s.halfLifeSec));
-        s.resetWindowSec = Math.max(1, getDouble(p, "resetWindowSec", s.resetWindowSec));
-        s.mboRunMinSize = Math.max(1, getInt(p, "mboRunMinSize", s.mboRunMinSize));
+        s.stopMinValue = Math.max(1, getInt(p, "stopMinValue", s.stopMinValue));
+        s.iceMinValue = Math.max(1, getInt(p, "iceMinValue", s.iceMinValue));
+        s.stopSpikeSec = Math.max(0.1, getDouble(p, "stopSpikeSec", s.stopSpikeSec));
+        s.iceSpikeSec = Math.max(0.1, getDouble(p, "iceSpikeSec", s.iceSpikeSec));
+        s.autoCut = getBool(p, "autoCut", s.autoCut);
+        s.extendRight = getBool(p, "extendRight", s.extendRight);
+        s.keyBuyIceberg = getKey(p, "keyBuyIceberg", s.keyBuyIceberg);
+        s.keySellIceberg = getKey(p, "keySellIceberg", s.keySellIceberg);
+        s.keyBuyStop = getKey(p, "keyBuyStop", s.keyBuyStop);
+        s.keySellStop = getKey(p, "keySellStop", s.keySellStop);
         s.mboRunMinLevels = Math.max(1, getInt(p, "mboRunMinLevels", s.mboRunMinLevels));
         s.mboRunGapMs = Math.max(1, getInt(p, "mboRunGapMs", s.mboRunGapMs));
         s.mboIceMinReloads = Math.max(1, getInt(p, "mboIceMinReloads", s.mboIceMinReloads));
         s.mboIceReloadMs = Math.max(1, getInt(p, "mboIceReloadMs", s.mboIceReloadMs));
         s.mboIceWindowSec = Math.max(0.1, getDouble(p, "mboIceWindowSec", s.mboIceWindowSec));
-        s.numAtrLines = Math.max(0, Math.min(6, getInt(p, "numAtrLines", s.numAtrLines)));
+        s.atrEnabled = getBool(p, "atrEnabled", s.atrEnabled);
+        s.atrMinutes = Math.max(1, Math.min(240, getInt(p, "atrMinutes", s.atrMinutes)));
         s.atrPeriod = Math.max(1, getInt(p, "atrPeriod", s.atrPeriod));
-        s.maxZones = Math.max(1, getInt(p, "maxZones", s.maxZones));
+        String m = p.getProperty("atrMultipliers");
+        if (m != null && !m.trim().isEmpty()) s.atrMultipliers = m.trim();
         s.showInfoLabel = getBool(p, "showInfoLabel", s.showInfoLabel);
         s.labelFontSize = Math.max(8, Math.min(40, getInt(p, "labelFontSize", s.labelFontSize)));
-
-        // min sizes: older files had one shared value (it becomes the stop value)
-        int oldMin = getInt(p, "minEventSize", s.stopMinEventSize);
-        s.stopMinEventSize = Math.max(1, getInt(p, "stopMinEventSize", oldMin));
-        s.iceMinEventSize = Math.max(1, getInt(p, "iceMinEventSize", s.iceMinEventSize));
-
-        // thresholds: older files had "...StartVolumeThreshold" (used for the exponential accumulation)
-        double oldStop = getDouble(p, "stopStartVolumeThreshold", getDouble(p, "startVolumeThreshold", Double.NaN));
-        double oldIce = getDouble(p, "iceStartVolumeThreshold", Double.NaN);
-        double stopBaseExp = Double.isNaN(oldStop) ? s.stopExpThreshold : oldStop;
-        double iceBaseExp = Double.isNaN(oldIce) ? s.iceExpThreshold : oldIce;
-        s.stopExpThreshold = Math.max(1, getDouble(p, "stopExpThreshold", stopBaseExp));
-        s.iceExpThreshold = Math.max(1, getDouble(p, "iceExpThreshold", iceBaseExp));
-        s.stopResetThreshold = Math.max(1, getDouble(p, "stopResetThreshold", s.stopResetThreshold));
-        s.iceResetThreshold = Math.max(1, getDouble(p, "iceResetThreshold", s.iceResetThreshold));
-
+        s.buyLine = getEnum(p, "buyLine", LineKind.class, s.buyLine);
+        s.sellLine = getEnum(p, "sellLine", LineKind.class, s.sellLine);
         s.stopZone = getStyle(p, "stopZone", s.stopZone);
         s.icebergZone = getStyle(p, "icebergZone", s.icebergZone);
         s.atrLine = getStyle(p, "atrLine", s.atrLine);
         s.labelText = getStyle(p, "labelText", s.labelText);
         return s;
+    }
+
+    private static String getKey(Properties p, String key, String def) {
+        String v = p.getProperty(key);
+        return v == null || v.trim().isEmpty() ? def : v.trim();
     }
 
     private static void putStyle(Properties p, String key, Style st) {

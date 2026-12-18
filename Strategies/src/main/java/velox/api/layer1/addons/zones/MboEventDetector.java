@@ -13,8 +13,8 @@ import java.util.function.Supplier;
  * <h3>Stop run</h3>
  * Executions of one aggressor are bundled into a run. Key = {@code TradeInfo.aggressorOrderId} if the feed provides it,
  * otherwise "aggressor side" (a run then ends after a pause of {@code mboRunGapMs}). A run is reported when it has ended
- * (pause) and it has at least {@code mboRunMinSize} contracts AND spans at least {@code mboRunMinLevels} price levels
- * (span = highest - lowest traded level + 1).
+ * (pause) and spans at least {@code mboRunMinLevels} price levels (span = highest - lowest traded level + 1). The
+ * minimum volume is applied afterwards by the spike engine.
  *
  * <h3>Iceberg (indication, not proof)</h3>
  * Per (side, price): a passive order is executed, shortly after (within {@code mboIceReloadMs}) a new order appears at the
@@ -30,11 +30,16 @@ import java.util.function.Supplier;
 public final class MboEventDetector {
 
     public interface Sink {
-        /** A qualifying stop run has ended. Levels are price levels (ticks). */
-        void onStopRun(double lowLevel, double highLevel, double endLevel, int contracts, boolean buyAggressor, long timeNs);
+        /** A stop run (one aggressor sweeping several levels) has ended. Levels are price levels (ticks). */
+        void onStopRun(double lowLevel, double highLevel, double endLevel, int contracts, boolean buyAggressor,
+                long startNs, long endNs);
 
-        /** Iceberg indication at one level; {@code contracts} = volume executed since the last report. */
-        void onIceberg(double level, int contracts, boolean passiveIsBid, long timeNs);
+        /**
+         * Iceberg indication at one level. {@code contracts} = volume executed against the level since the previous
+         * report of the same sequence (the first report carries everything since the sequence began),
+         * {@code reloads} = reloads so far.
+         */
+        void onIceberg(double level, int contracts, int reloads, boolean passiveIsBid, long timeNs);
     }
 
     private static final long REVERSE_EPS_NS = 20_000_000L;
@@ -66,7 +71,10 @@ public final class MboEventDetector {
         int execCount;
         int reloads;
         double consumedSize;       // displayed size of the order that was hit last (0 = unknown)
-        double volUnreported;
+        double volTotal;           // volume executed during this sequence
+        double volReported;        // part of volTotal that was already reported
+        boolean epCounted;         // sequence counted in the statistics
+        boolean epOkCounted;
         long unmatchedSendNs;      // newest refill candidate that had no execution before it
         double unmatchedSendSize;
         boolean unmatchedSend;
@@ -78,7 +86,10 @@ public final class MboEventDetector {
             execCount = 0;
             reloads = 0;
             consumedSize = 0;
-            volUnreported = 0;
+            volTotal = 0;
+            volReported = 0;
+            epCounted = false;
+            epOkCounted = false;
             unmatchedSend = false;
         }
     }
@@ -97,7 +108,8 @@ public final class MboEventDetector {
     private long cSend, cReplace, cCancel, cUnknownReplace, cUnknownCancel;
     private long cTrades, cAggId, cPassId, cPassIdKnown, cExecStart, cExecEnd;
     private long cRunsClosed, cRunsQualified, cRefillCandidates, cReloads, cReverse, cIceEmits, cStopEmits;
-    private long cRunsSizeOk, cRunsSpanOk;
+    private long cRunsSizeOk, cRunsSpanOk, cZeroSize, cEpisodes, cEpisodesOk;
+    private double maxEpisodeVol;
     private double maxRunSize;
     private long maxRunSpan;
     private boolean ordersOverflowLogged;
@@ -169,6 +181,12 @@ public final class MboEventDetector {
         if (execEnd) cExecEnd++;
 
         closeIdleRuns(now, s);
+        // Live data: the closing marker of an execution chain is a trade of size 0 (and has no order ids). It is not an
+        // execution, so it must neither count as volume nor mark a price level as "just executed".
+        if (rawSize <= 0) {
+            cZeroSize++;
+            return;
+        }
 
         // ---- stop run bundling
         String key;
@@ -235,7 +253,7 @@ public final class MboEventDetector {
         L.lastTouchNs = now;
         L.execPending = true;
         L.execCount++;
-        L.volUnreported += size;
+        L.volTotal += size;
         if (knownDisplayed > 0) L.consumedSize = knownDisplayed;
     }
 
@@ -264,10 +282,20 @@ public final class MboEventDetector {
         L.lastTouchNs = now;
         cReloads++;
         if (L.reloads >= Math.max(1, s.mboIceMinReloads)) {
-            int contracts = (int) Math.max(1, Math.round(L.volUnreported));
-            L.volUnreported = 0;
+            int total = (int) Math.max(1, Math.round(L.volTotal));
+            int contracts = (int) Math.max(1, Math.round(L.volTotal - L.volReported));
+            L.volReported = L.volTotal;
+            if (!L.epCounted) {
+                L.epCounted = true;
+                cEpisodes++;
+            }
+            if (!L.epOkCounted && total >= s.iceMinValue) {
+                L.epOkCounted = true;
+                cEpisodesOk++;
+            }
+            if (L.volTotal > maxEpisodeVol) maxEpisodeVol = L.volTotal;
             cIceEmits++;
-            sink.onIceberg(lvl, contracts, passiveBid, now);
+            sink.onIceberg(lvl, contracts, L.reloads, passiveBid, now);
         }
     }
 
@@ -309,12 +337,12 @@ public final class MboEventDetector {
         long span = r.hi - r.lo + 1;
         if (r.size > maxRunSize) maxRunSize = r.size;
         if (span > maxRunSpan) maxRunSpan = span;
-        if (r.size >= s.mboRunMinSize) cRunsSizeOk++;
+        if (r.size >= s.stopMinValue) cRunsSizeOk++;
         if (span >= s.mboRunMinLevels) cRunsSpanOk++;
-        if (r.size >= s.mboRunMinSize && span >= s.mboRunMinLevels) {
+        if (span >= s.mboRunMinLevels) {
             cRunsQualified++;
             cStopEmits++;
-            sink.onStopRun(r.lo, r.hi, r.endLevel, (int) Math.max(1, Math.round(r.size)), r.buy, r.lastNs);
+            sink.onStopRun(r.lo, r.hi, r.endLevel, (int) Math.max(1, Math.round(r.size)), r.buy, r.startNs, r.lastNs);
         }
     }
 
@@ -346,12 +374,13 @@ public final class MboEventDetector {
         return "mbo[send=" + cSend + " replace=" + cReplace + " cancel=" + cCancel
                 + " unknownReplace=" + cUnknownReplace + " unknownCancel=" + cUnknownCancel + " book=" + orders.size()
                 + (ordersOverflowLogged ? " BOOK-OVERFLOW" : "") + "] "
-                + "trades[n=" + cTrades + " aggId=" + cAggId + " passId=" + cPassId + " passIdInBook=" + cPassIdKnown
+                + "trades[n=" + cTrades + " zeroSize=" + cZeroSize + " aggId=" + cAggId + " passId=" + cPassId + " passIdInBook=" + cPassIdKnown
                 + " execStart=" + cExecStart + " execEnd=" + cExecEnd + "] "
                 + "stops[runs=" + cRunsClosed + " qualified=" + cRunsQualified + " emitted=" + cStopEmits
                 + " sizeOk=" + cRunsSizeOk + " spanOk=" + cRunsSpanOk + " maxSize=" + Math.round(maxRunSize)
                 + " maxSpan=" + maxRunSpan + "] "
                 + "icebergs[refillCandidates=" + cRefillCandidates + " reloads=" + cReloads + " bookFirst=" + cReverse
-                + " emitted=" + cIceEmits + " levels=" + levels.size() + "]";
+                + " emitted=" + cIceEmits + " levels=" + levels.size() + " sequences=" + cEpisodes
+                + " sequencesOk=" + cEpisodesOk + " maxSeqVol=" + Math.round(maxEpisodeVol) + "]";
     }
 }

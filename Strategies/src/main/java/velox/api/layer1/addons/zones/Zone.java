@@ -1,59 +1,97 @@
 package velox.api.layer1.addons.zones;
 
-/** A price zone. All coordinates are price levels (ticks) and nanosecond timestamps - never pixels. */
+/**
+ * A price zone. All coordinates are price levels (ticks) and nanosecond timestamps - never pixels.
+ * The right edge is either OPEN (the zone extends to the right until something cuts it) or fixed at {@code endNs}.
+ * {@code endManual} remembers that the trader set the edge by hand; the next automatic cut overrides it again.
+ */
 public final class Zone {
     public enum Kind { STOP, ICEBERG }
 
+    public enum Side { BUY, SELL }
+
+    public static final long OPEN = Long.MAX_VALUE;
+
     public final long id;
-    public final Kind origin;
-    public final long startTimeNs;
+    public final Kind kind;
+    public final Side side;
+    /** true: drawn by the trader (F1-F4), false: created from a detected spike. */
+    public final boolean manual;
+    public final long startNs;
     /** ATR in price levels, frozen when the zone was created. */
     public final double frozenAtrLevels;
 
-    // may grow when a later trigger is merged into this zone
     public volatile double lowLevel;
     public volatile double highLevel;
-    public volatile int stopCount;
-    public volatile long stopVolume;
-    public volatile int icebergCount;
-    public volatile long icebergVolume;
+    /** Events inside the spike (automatic zones) and their summed volume in contracts. */
+    public volatile int count;
+    public volatile long volume;
 
-    private volatile long endTimeNs;
-    private volatile boolean autoExtending = true;
+    private volatile long endNs = OPEN;
+    private volatile boolean endManual;
 
-    public Zone(long id, Kind origin, long startTimeNs, double lowLevel, double highLevel, double frozenAtrLevels,
-            int stopCount, long stopVolume, int icebergCount, long icebergVolume) {
+    public Zone(long id, Kind kind, Side side, boolean manual, long startNs, double lowLevel, double highLevel,
+            double frozenAtrLevels, int count, long volume) {
         this.id = id;
-        this.origin = origin;
-        this.startTimeNs = startTimeNs;
-        this.lowLevel = lowLevel;
-        this.highLevel = highLevel;
+        this.kind = kind;
+        this.side = side;
+        this.manual = manual;
+        this.startNs = startNs;
+        this.lowLevel = Math.min(lowLevel, highLevel);
+        this.highLevel = Math.max(lowLevel, highLevel);
         this.frozenAtrLevels = frozenAtrLevels;
-        this.stopCount = stopCount;
-        this.stopVolume = stopVolume;
-        this.icebergCount = icebergCount;
-        this.icebergVolume = icebergVolume;
-        this.endTimeNs = startTimeNs;
+        this.count = count;
+        this.volume = volume;
     }
 
-    public boolean isAutoExtending() { return autoExtending; }
-    public long getEndTimeNs() { return endTimeNs; }
+    public boolean isOpen() { return endNs == OPEN; }
 
-    public long effectiveEndNs(long nowNs) { return autoExtending ? Math.max(startTimeNs, nowNs) : endTimeNs; }
+    public boolean isEndManual() { return endManual; }
 
-    /** Stops auto-extend and fixes the right edge. */
-    public void cutAt(long timeNs) {
-        endTimeNs = Math.max(startTimeNs, timeNs);
-        autoExtending = false;
+    /** Stored end (OPEN = Long.MAX_VALUE). */
+    public long getEndNs() { return endNs; }
+
+    public long effectiveEndNs(long nowNs) { return endNs == OPEN ? Math.max(startNs, nowNs) : endNs; }
+
+    /** Initial right edge of a new zone (no manual flag). */
+    public void setInitialEnd(long end) { endNs = end == OPEN ? OPEN : Math.max(startNs, end); }
+
+    /** The trader sets the right edge (drag, menu). Overrides the automatic end of this zone. */
+    public void setManualEnd(long timeNs) {
+        endNs = Math.max(startNs, timeNs);
+        endManual = true;
     }
 
-    /** Widens this zone by a later trigger at the same place; statistics only ever grow. */
-    public synchronized void mergeFrom(Zone o) {
-        lowLevel = Math.min(lowLevel, o.lowLevel);
-        highLevel = Math.max(highLevel, o.highLevel);
-        stopCount = Math.max(stopCount, o.stopCount);
-        stopVolume = Math.max(stopVolume, o.stopVolume);
-        icebergCount = Math.max(icebergCount, o.icebergCount);
-        icebergVolume = Math.max(icebergVolume, o.icebergVolume);
+    /** The trader lets the zone extend to the right again. */
+    public void setManualOpen() {
+        endNs = OPEN;
+        endManual = true;
+    }
+
+    /**
+     * Automatic cut because a new zone appeared. The zone ends where the new zone starts; if the new zone starts before
+     * this one (overlapping spikes) it ends at the moment the new zone was created. A zone that already ends earlier is
+     * left alone. A manual extension is overridden. Never deletes or merges.
+     *
+     * @return true if the right edge changed
+     */
+    public boolean cutForNewZone(long newStartNs, long creationNs) {
+        long cut = newStartNs > startNs ? newStartNs : Math.max(startNs, creationNs);
+        if (cut < endNs) {
+            endNs = cut;
+            endManual = false;
+            return true;
+        }
+        return false;
+    }
+
+    /** Changes the upper edge by whole ticks (never below the lower edge). */
+    public void moveHigh(int ticks) { highLevel = Math.max(lowLevel, highLevel + ticks); }
+
+    /** Changes the lower edge by whole ticks (never above the upper edge). */
+    public void moveLow(int ticks) { lowLevel = Math.min(highLevel, lowLevel + ticks); }
+
+    public String typeName() {
+        return (side == Side.BUY ? "Buy " : "Sell ") + (kind == Kind.ICEBERG ? "Iceberg" : "Stop");
     }
 }

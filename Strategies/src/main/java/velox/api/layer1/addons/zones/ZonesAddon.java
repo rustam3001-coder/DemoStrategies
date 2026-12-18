@@ -9,6 +9,7 @@ import java.awt.KeyboardFocusManager;
 import java.awt.RenderingHints;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -92,7 +93,7 @@ public class ZonesAddon implements
         if (GlobalConfig.useSit()) {
             try {
                 s = new SitEventSource(provider, USER_NAME, getClass(),
-                        (alias, kind, priceLevel, rawSize, bid, timeNs, key) -> state(alias).onBroadcastEvent(kind, priceLevel, rawSize, timeNs, key));
+                        (alias, kind, priceLevel, rawSize, bid, timeNs, key) -> state(alias).onBroadcastEvent(kind, priceLevel, rawSize, bid, timeNs, key));
             } catch (Throwable e) {
                 Log.info("ZonesAddon: SIT connection not available: " + e);
             }
@@ -165,7 +166,7 @@ public class ZonesAddon implements
         long now = provider.getCurrentTime();
         if (now < st.addonStartNs) st.addonStartNs = now;
         if (tradeInfo == null) {
-            st.onTrade(price, size, false, now);
+            st.onTrade(price, size, false, now, null, null, false, false);
         } else {
             st.onTrade(price, size, tradeInfo.isBidAggressor, now, tradeInfo.aggressorOrderId, tradeInfo.passiveOrderId,
                     tradeInfo.isExecutionStart, tradeInfo.isExecutionEnd);
@@ -226,30 +227,84 @@ public class ZonesAddon implements
         private long lastVersion = -1;
         private long lastRebuildMs;
 
-        private Zone dragging; // zone whose right edge is being dragged
+        private Zone dragging;                 // zone whose right edge is being dragged
+
+        // manual drawing (F1-F4 armed, then press-drag-release)
+        private volatile Zone.Kind armedKind;
+        private volatile Zone.Side armedSide;
+        private boolean drawing;
+        private long drawT1, drawT2;
+        private double drawL1, drawL2;
+        private volatile long lastHoverMs;
+        private volatile java.awt.Component lastComponent;
+
+        // T / B held (zone height with the mouse wheel)
+        private volatile boolean tHeld;
+        private volatile boolean bHeld;
 
         private final KeyEventDispatcher keyDispatcher;
 
         ZonePainter(String alias, ScreenSpaceCanvas canvas) {
             this.alias = alias;
             this.canvas = canvas;
-            this.keyDispatcher = e -> {
-                if (e.getID() == KeyEvent.KEY_PRESSED
-                        && (e.getKeyCode() == KeyEvent.VK_DELETE || e.getKeyCode() == KeyEvent.VK_BACK_SPACE)) {
-                    if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent) {
-                        return false; // never eat keys meant for text fields
-                    }
-                    ZoneStore store = state(alias).store;
-                    long sel = store.getSelectedId();
-                    if (sel >= 0) {
-                        store.remove(sel);
-                        return true;
-                    }
-                }
-                return false;
-            };
+            this.keyDispatcher = this::onKey;
             canvas.addMouseListener(this);
             KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keyDispatcher);
+        }
+
+        private boolean onKey(KeyEvent e) {
+            boolean pressed = e.getID() == KeyEvent.KEY_PRESSED;
+            boolean released = e.getID() == KeyEvent.KEY_RELEASED;
+            if (!pressed && !released) return false;
+            if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent) {
+                return false; // never eat keys meant for text fields
+            }
+            int code = e.getKeyCode();
+            if (code == KeyEvent.VK_T) { tHeld = pressed; return false; }
+            if (code == KeyEvent.VK_B) { bHeld = pressed; return false; }
+            if (!pressed) return false;
+
+            InstrumentState st = state(alias);
+            ZoneStore store = st.store;
+            if (code == KeyEvent.VK_ESCAPE && (armedKind != null || drawing)) {
+                disarm();
+                return true;
+            }
+            if (code == KeyEvent.VK_DELETE || code == KeyEvent.VK_BACK_SPACE) {
+                long sel = store.getSelectedId();
+                if (sel >= 0) {
+                    store.remove(sel);   // the ATR lines belong to the zone and are drawn from it, so they go with it
+                    return true;
+                }
+                return false;
+            }
+            // manual drawing keys only count while the mouse recently was over the chart
+            if (System.currentTimeMillis() - lastHoverMs > 3000) return false;
+            ZoneSettings s = st.settings;
+            String key = KeyEvent.getKeyText(code);
+            if (key.equalsIgnoreCase(s.keyBuyIceberg)) { arm(Zone.Kind.ICEBERG, Zone.Side.BUY); return true; }
+            if (key.equalsIgnoreCase(s.keySellIceberg)) { arm(Zone.Kind.ICEBERG, Zone.Side.SELL); return true; }
+            if (key.equalsIgnoreCase(s.keyBuyStop)) { arm(Zone.Kind.STOP, Zone.Side.BUY); return true; }
+            if (key.equalsIgnoreCase(s.keySellStop)) { arm(Zone.Kind.STOP, Zone.Side.SELL); return true; }
+            return false;
+        }
+
+        private void arm(Zone.Kind kind, Zone.Side side) {
+            armedKind = kind;
+            armedSide = side;
+            drawing = false;
+            java.awt.Component c = lastComponent;
+            if (c != null) c.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.CROSSHAIR_CURSOR));
+            Log.info("ZonesAddon: manual drawing armed: " + side + " " + kind);
+        }
+
+        private void disarm() {
+            armedKind = null;
+            armedSide = null;
+            drawing = false;
+            java.awt.Component c = lastComponent;
+            if (c != null) c.setCursor(java.awt.Cursor.getDefaultCursor());
+            viewportChanged = true;
         }
 
         // ---- viewport callbacks
@@ -264,18 +319,33 @@ public class ZonesAddon implements
         public void onMoveEnd() {
             InstrumentState st = state(alias);
             ZoneSettings s = st.settings;
-            boolean styled = s.stopZone.line != ZoneSettings.LineKind.SOLID
-                    || s.icebergZone.line != ZoneSettings.LineKind.SOLID
+            boolean styled = s.buyLine != ZoneSettings.LineKind.SOLID || s.sellLine != ZoneSettings.LineKind.SOLID
                     || s.atrLine.line != ZoneSettings.LineKind.SOLID;
             long minIntervalMs = styled ? 600 : 250;
             long nowMs = System.currentTimeMillis();
             boolean dirty = viewportChanged || st.store.version() != lastVersion;
-            boolean live = st.store.hasAutoExtending() && nowMs - lastRebuildMs > minIntervalMs;
+            boolean live = st.store.hasOpenZone() && nowMs - lastRebuildMs > minIntervalMs;
             if (!dirty && !live) return;
             rebuild(st, provider.getCurrentTime());
             viewportChanged = false;
             lastVersion = st.store.version();
             lastRebuildMs = nowMs;
+        }
+
+        private void drawZoneBox(Zone.Kind kind, Zone.Side side, long start, long end, int low, int high, boolean selected,
+                int alphaBoost, ZoneSettings s) {
+            ZoneSettings.Style zs = kind == Zone.Kind.ICEBERG ? s.icebergZone : s.stopZone;
+            long x1 = Math.max(start, timeLeft);
+            long x2 = Math.min(end, timeLeft + timeWidth);
+            if (x2 <= x1) return;
+            add(solid(argb(zs.rgb, Math.min(100, zs.alphaPct + alphaBoost))), tx(x1), py(high, 3), tx(x2), py(low, -3));
+            Color edge = selected ? SELECT : argb(zs.rgb, Math.min(100, Math.max(60, zs.alphaPct * 3)));
+            int w = selected ? 2 : 1;
+            ZoneSettings.LineKind lk = s.lineFor(side);
+            styledLine(edge, x1, x2, high, w, lk);
+            styledLine(edge, x1, x2, low, w, lk);
+            add(solid(edge), pxo(tx(x1), -w), py(high, 0), pxo(tx(x1), w), py(low, 0));
+            add(solid(edge), pxo(tx(x2), -w), py(high, 0), pxo(tx(x2), w), py(low, 0));
         }
 
         private void rebuild(InstrumentState st, long nowNs) {
@@ -289,52 +359,51 @@ public class ZonesAddon implements
             Color atrColor = argb(s.atrLine.rgb, s.atrLine.alphaPct);
             Color textColor = argb(s.labelText.rgb, s.labelText.alphaPct);
             int fs = s.labelFontSize;
+            double[] mult = s.atrMultiplierValues();
 
             for (Zone z : st.store.snapshot()) {
-                boolean ice = z.origin == Zone.Kind.ICEBERG;
-                if (ice && !s.enableIcebergs) continue;
-                if (!ice && !s.enableStops) continue;
-
+                if (!z.manual && !s.enabled(z.kind)) continue;
                 long end = z.effectiveEndNs(nowNs);
-                if (end < timeLeft || z.startTimeNs > right) continue;  // viewport culling
+                if (end < timeLeft || z.startNs > right) continue;  // viewport culling
 
-                ZoneSettings.Style zs = ice ? s.icebergZone : s.stopZone;
-                long x1 = Math.max(z.startTimeNs, timeLeft);
-                long x2 = Math.min(end, right);
                 int low = (int) Math.round(z.lowLevel);
                 int high = (int) Math.round(z.highLevel);
-                boolean sel = z.id == selected;
+                drawZoneBox(z.kind, z.side, z.startNs, end, low, high, z.id == selected, 0, s);
+                long x1 = Math.max(z.startNs, timeLeft);
+                long x2 = Math.min(end, right);
+                if (x2 <= x1) continue;
 
-                // zone rectangle
-                add(solid(argb(zs.rgb, zs.alphaPct)), tx(x1), py(high, 3), tx(x2), py(low, -3)); // 3 px padding so one-tick zones stay visible
-
-                // borders (highlighted when selected)
-                Color edge = sel ? SELECT : argb(zs.rgb, Math.min(100, Math.max(60, zs.alphaPct * 3)));
-                int w = sel ? 2 : 1;
-                styledLine(edge, x1, x2, high, w, zs.line);
-                styledLine(edge, x1, x2, low, w, zs.line);
-                add(solid(edge), pxo(tx(x1), -w), py(high, 0), pxo(tx(x1), w), py(low, 0));
-                add(solid(edge), pxo(tx(x2), -w), py(high, 0), pxo(tx(x2), w), py(low, 0));
-
-                // ATR lines + labels (ATR frozen when the zone was closed)
-                int atr = (int) Math.max(1, Math.round(z.frozenAtrLevels));
-                for (int k = 1; k <= s.numAtrLines; k++) {
-                    styledLine(atrColor, x1, x2, high + k * atr, 1, s.atrLine.line);
-                    label("+" + k + " ATR", textColor, x2, high + k * atr, RIGHT_OF, 0, fs);
-                    styledLine(atrColor, x1, x2, low - k * atr, 1, s.atrLine.line);
-                    label("-" + k + " ATR", textColor, x2, low - k * atr, RIGHT_OF, 0, fs);
+                // ATR lines + labels: always derived from the zone's current edges, start and end
+                if (s.atrEnabled) {
+                    for (double m : mult) {
+                        int d = (int) Math.max(1, Math.round(m * z.frozenAtrLevels));
+                        String name = (m == Math.rint(m) ? String.valueOf((long) m) : String.valueOf(m)) + " ATR";
+                        styledLine(atrColor, x1, x2, high + d, 1, s.atrLine.line);
+                        label("+" + name, textColor, x2, high + d, RIGHT_OF, 0, fs);
+                        styledLine(atrColor, x1, x2, low - d, 1, s.atrLine.line);
+                        label("-" + name, textColor, x2, low - d, RIGHT_OF, 0, fs);
+                    }
                 }
 
                 if (s.showInfoLabel) {
-                    double pips = st.pips;
-                    String l1 = String.format("Range: %.2f Pts (%d Ticks)", (z.highLevel - z.lowLevel) * pips,
-                            (int) Math.round(z.highLevel - z.lowLevel));
-                    String l2 = String.format("Stops: %d (%d Vol) | Icebergs: %d (%d Vol)",
-                            z.stopCount, z.stopVolume, z.icebergCount, z.icebergVolume);
-                    // right-aligned at the zone's right edge, above the zone: counts below, range on top
-                    label(l2, textColor, x2, high, ABOVE_RIGHT_ALIGNED, 0, fs);
-                    label(l1, textColor, x2, high, ABOVE_RIGHT_ALIGNED, 1, fs);
+                    int ticks = (int) Math.round(z.highLevel - z.lowLevel);
+                    String l1 = String.format("%s%s | %d Ticks (%.2f Pts)", z.typeName(), z.manual ? " (manuell)" : "",
+                            ticks, ticks * st.pips);
+                    label(l1, textColor, x2, high, ABOVE_RIGHT_ALIGNED, 0, fs);
+                    if (!z.manual) {
+                        label(String.format("%d Events | %d Vol", z.count, z.volume), textColor, x2, high,
+                                ABOVE_RIGHT_ALIGNED, 1, fs);
+                    }
                 }
+            }
+
+            // preview while drawing
+            if (drawing && armedKind != null) {
+                long a = Math.min(drawT1, drawT2);
+                long b = Math.max(drawT1, drawT2);
+                int lo = (int) Math.round(Math.min(drawL1, drawL2));
+                int hi = (int) Math.round(Math.max(drawL1, drawL2));
+                drawZoneBox(armedKind, armedSide, a, Math.max(b, a + 1), lo, hi, false, 20, s);
             }
         }
 
@@ -459,9 +528,8 @@ public class ZonesAddon implements
             List<Zone> zs = state(alias).store.snapshot();
             for (int i = zs.size() - 1; i >= 0; i--) { // newest on top
                 Zone z = zs.get(i);
-                boolean ice = z.origin == Zone.Kind.ICEBERG;
-                if ((ice && !s.enableIcebergs) || (!ice && !s.enableStops)) continue; // hidden zones are not clickable
-                if (t >= z.startTimeNs - tol && t <= z.effectiveEndNs(now) + tol
+                if (!z.manual && !s.enabled(z.kind)) continue; // hidden zones are not clickable
+                if (t >= z.startNs - tol && t <= z.effectiveEndNs(now) + tol
                         && lvl >= z.lowLevel - 0.5 && lvl <= z.highLevel + 0.5) return z;
             }
             return null;
@@ -472,43 +540,119 @@ public class ZonesAddon implements
             return Math.abs(dataX(e) - z.effectiveEndNs(now)) <= timeWidth * 0.012;
         }
 
+        /** The zone the wheel changes: the selected one. */
+        private Zone selectedZone() {
+            ZoneStore store = state(alias).store;
+            long sel = store.getSelectedId();
+            return sel < 0 ? null : store.byId(sel);
+        }
+
         /**
          * Bookmap hands press/drag events to the module that gained focus. Like Bookmap's own mouse demo we ask for
-         * focus on HOVER (no button) and on right click while the pointer is over a zone, and we ask for drag events
-         * only while an edge is really being dragged, so the chart can still be dragged from inside a zone.
+         * focus on HOVER (no button) and on right click while the pointer is over a zone. While a manual zone is armed we
+         * take every event (press, drag, release). While T or B is held and a zone is selected we take the wheel.
          */
         @Override
         public int getEventScore(CanvasMouseEvent e) {
-            if (dragging != null) return MouseModuleScore.GRAPH_LAYERS_MODULES_MAX.score + 1;
+            lastHoverMs = System.currentTimeMillis();
+            lastComponent = e.sourceEvent.getComponent();
+            int top = MouseModuleScore.GRAPH_LAYERS_MODULES_MAX.score + 1;
+            if (armedKind != null || drawing) return top;
+            if (dragging != null) return top;
             if (timeWidth <= 0) return MouseModuleScore.NONE.score;
             MouseEvent me = e.sourceEvent;
+            if (me instanceof MouseWheelEvent) {
+                return (tHeld || bHeld) && selectedZone() != null ? top : MouseModuleScore.NONE.score;
+            }
             boolean hover = me.getID() != MouseEvent.MOUSE_DRAGGED && me.getClickCount() == 0;
             boolean menu = SwingUtilities.isRightMouseButton(me);
             if (!(hover || menu)) return MouseModuleScore.NONE.score;
-            return hit(e) != null ? MouseModuleScore.GRAPH_LAYERS_MODULES_MAX.score + 1 : MouseModuleScore.NONE.score;
+            return hit(e) != null ? top : MouseModuleScore.NONE.score;
         }
 
         @Override
         public void mousePressed(CanvasMouseEvent e) {
             if (!SwingUtilities.isLeftMouseButton(e.sourceEvent)) return;
-            Zone z = hit(e);
             ZoneStore store = state(alias).store;
+            if (armedKind != null) {                       // start of a manual zone
+                drawT1 = drawT2 = (long) dataX(e);
+                drawL1 = drawL2 = dataY(e);
+                drawing = true;
+                viewportChanged = true;
+                return;
+            }
+            Zone z = hit(e);
             if (z == null) { store.setSelectedId(-1); return; }
             if (e.sourceEvent.isAltDown()) { store.remove(z.id); return; }
-            if (e.sourceEvent.isShiftDown()) { z.cutAt((long) dataX(e)); store.touch(); return; }
+            if (e.sourceEvent.isShiftDown()) { z.setManualEnd((long) dataX(e)); store.touch(); return; }
             store.setSelectedId(z.id);
             if (nearRightEdge(z, e)) dragging = z;
         }
 
         @Override
         public void mouseDragged(CanvasMouseEvent e) {
+            if (drawing) {
+                drawT2 = (long) dataX(e);
+                drawL2 = dataY(e);
+                viewportChanged = true;
+                return;
+            }
             if (dragging == null) return;
-            dragging.cutAt((long) dataX(e));   // manual drag: auto-extend off, edge follows the mouse
+            dragging.setManualEnd((long) dataX(e));   // manual edge: overrides the automatic end of this zone
             state(alias).store.touch();
         }
 
         @Override
-        public void mouseReleased(CanvasMouseEvent e) { dragging = null; }
+        public void mouseReleased(CanvasMouseEvent e) {
+            if (drawing && armedKind != null) {
+                finishManualZone(e);
+                return;
+            }
+            dragging = null;
+        }
+
+        private void finishManualZone(CanvasMouseEvent e) {
+            drawT2 = (long) dataX(e);
+            drawL2 = dataY(e);
+            InstrumentState st = state(alias);
+            Zone.Kind kind = armedKind;
+            Zone.Side side = armedSide;
+            long start = Math.min(drawT1, drawT2);
+            long end = Math.max(drawT1, drawT2);
+            int lo = (int) Math.round(Math.min(drawL1, drawL2));
+            int hi = (int) Math.round(Math.max(drawL1, drawL2));
+            Zone z = new Zone(st.store.nextId(), kind, side, true, start, lo, hi, st.atr.current(), 0, 0);
+            boolean justClicked = end - start < timeWidth * 0.005;
+            if (justClicked) z.setInitialEnd(Zone.OPEN);      // a plain click: open to the right
+            else z.setManualEnd(end);
+            st.store.addZone(z, st.settings.autoCut, Math.max(start, provider.getCurrentTime()));
+            st.store.setSelectedId(z.id);
+            disarm();
+        }
+
+        @Override
+        public void mouseWheelMoved(CanvasMouseEvent e) {
+            if (!(tHeld || bHeld)) return;
+            Zone z = selectedZone();
+            if (z == null || !(e.sourceEvent instanceof MouseWheelEvent)) return;
+            int rot = ((MouseWheelEvent) e.sourceEvent).getWheelRotation();
+            if (rot == 0) return;
+            int dir = rot < 0 ? 1 : -1;        // wheel up = +1 tick, wheel down = -1 tick (one tick per wheel event)
+            if (tHeld) z.moveHigh(dir); else z.moveLow(dir);
+            state(alias).store.touch();
+        }
+
+        @Override
+        public void onFocusLost() {
+            tHeld = false;
+            bHeld = false;
+        }
+
+        @Override
+        public void mouseExited(CanvasMouseEvent e) {
+            tHeld = false;
+            bHeld = false;
+        }
 
         public List<JMenuItem> getMenuItems(CanvasMouseEvent e) {
             List<JMenuItem> items = new ArrayList<>();
@@ -517,10 +661,13 @@ public class ZonesAddon implements
             final long clickTime = (long) dataX(e);
             ZoneStore store = state(alias).store;
             JMenuItem cut = new JMenuItem("Diese Zone hier cutten");
-            cut.addActionListener(a -> { z.cutAt(clickTime); store.touch(); });
+            cut.addActionListener(a -> { z.setManualEnd(clickTime); store.touch(); });
+            JMenuItem open = new JMenuItem("Zone nach rechts verlängern (offen)");
+            open.addActionListener(a -> { z.setManualOpen(); store.touch(); });
             JMenuItem del = new JMenuItem("Diese Zone löschen");
             del.addActionListener(a -> store.remove(z.id));
             items.add(cut);
+            items.add(open);
             items.add(del);
             return items;
         }
