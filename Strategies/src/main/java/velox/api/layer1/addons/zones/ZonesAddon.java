@@ -214,6 +214,13 @@ public class ZonesAddon implements
         return new Color((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, a);
     }
 
+    /** A press-release counts as a drag (and creates a zone) only if the mouse moved at least this many pixels. */
+    static final int DRAG_MIN_PIXELS = 5;
+
+    static boolean isDrag(int dxPixels, int dyPixels) {
+        return dxPixels * dxPixels + dyPixels * dyPixels >= DRAG_MIN_PIXELS * DRAG_MIN_PIXELS;
+    }
+
     private final class ZonePainter implements ScreenSpacePainterAdapter, CanvasMouseListener {
         private final String alias;
         private final ScreenSpaceCanvas canvas;
@@ -234,6 +241,7 @@ public class ZonesAddon implements
         private volatile Zone.Side armedSide;
         private boolean drawing;
         private long drawT1, drawT2;
+        private java.awt.Point drawPressPx;
         private double drawL1, drawL2;
         private volatile long lastHoverMs;
         private volatile java.awt.Component lastComponent;
@@ -577,6 +585,7 @@ public class ZonesAddon implements
             if (armedKind != null) {                       // start of a manual zone
                 drawT1 = drawT2 = (long) dataX(e);
                 drawL1 = drawL2 = dataY(e);
+                drawPressPx = e.sourceEvent.getPoint();
                 drawing = true;
                 viewportChanged = true;
                 return;
@@ -612,19 +621,20 @@ public class ZonesAddon implements
         }
 
         private void finishManualZone(CanvasMouseEvent e) {
+            java.awt.Point rel = e.sourceEvent.getPoint();
+            boolean dragged = drawPressPx != null && isDrag(rel.x - drawPressPx.x, rel.y - drawPressPx.y);
+            drawing = false;
+            viewportChanged = true;
+            if (!dragged) return;   // a plain click creates nothing; the drawing key stays armed (Esc cancels)
+
             drawT2 = (long) dataX(e);
             drawL2 = dataY(e);
             InstrumentState st = state(alias);
-            Zone.Kind kind = armedKind;
-            Zone.Side side = armedSide;
             long start = Math.min(drawT1, drawT2);
-            long end = Math.max(drawT1, drawT2);
             int lo = (int) Math.round(Math.min(drawL1, drawL2));
             int hi = (int) Math.round(Math.max(drawL1, drawL2));
-            Zone z = new Zone(st.store.nextId(), kind, side, true, start, lo, hi, st.atr.current(), 0, 0);
-            boolean justClicked = end - start < timeWidth * 0.005;
-            if (justClicked) z.setInitialEnd(Zone.OPEN);      // a plain click: open to the right
-            else z.setManualEnd(end);
+            Zone z = new Zone(st.store.nextId(), armedKind, armedSide, true, start, lo, hi, st.atr.current(), 0, 0);
+            z.setInitialEnd(Zone.OPEN);        // the dragged zone is open to the right
             st.store.addZone(z, st.settings.autoCut, Math.max(start, provider.getCurrentTime()));
             st.store.setSelectedId(z.id);
             disarm();
