@@ -230,6 +230,7 @@ public class ZonesAddon implements
 
         private long timeLeft;
         private long timeWidth;
+        private long timeFullWidth;
         private boolean viewportChanged = true;
         private long lastVersion = -1;
         private long lastRebuildMs;
@@ -278,6 +279,10 @@ public class ZonesAddon implements
                 disarm();
                 return true;
             }
+            if (code == KeyEvent.VK_ESCAPE && store.getSelectedId() >= 0) {
+                store.setSelectedId(-1);          // deselect (the key is not consumed)
+                return false;
+            }
             if (code == KeyEvent.VK_DELETE || code == KeyEvent.VK_BACK_SPACE) {
                 long sel = store.getSelectedId();
                 if (sel >= 0) {
@@ -322,18 +327,21 @@ public class ZonesAddon implements
         @Override
         public void onHeatmapActiveTimeWidth(long w) { timeWidth = w; viewportChanged = true; }
 
+        /** Width of the heatmap including the empty part to the right of "now". */
+        @Override
+        public void onHeatmapFullTimeWidth(long w) { timeFullWidth = w; viewportChanged = true; }
+
+        /** Time at the right edge of the chart area; open zones are drawn up to here. */
+        private long rightEdge() { return timeLeft + Math.max(timeWidth, timeFullWidth); }
+
         /** Called once per chart move; we only rebuild shapes when something changed (throttled). */
         @Override
         public void onMoveEnd() {
             InstrumentState st = state(alias);
             ZoneSettings s = st.settings;
-            boolean styled = s.buyLine != ZoneSettings.LineKind.SOLID || s.sellLine != ZoneSettings.LineKind.SOLID
-                    || s.atrLine.line != ZoneSettings.LineKind.SOLID;
-            long minIntervalMs = styled ? 600 : 250;
             long nowMs = System.currentTimeMillis();
             boolean dirty = viewportChanged || st.store.version() != lastVersion;
-            boolean live = st.store.hasOpenZone() && nowMs - lastRebuildMs > minIntervalMs;
-            if (!dirty && !live) return;
+            if (!dirty) return;
             rebuild(st, provider.getCurrentTime());
             viewportChanged = false;
             lastVersion = st.store.version();
@@ -344,11 +352,11 @@ public class ZonesAddon implements
                 int alphaBoost, ZoneSettings s) {
             ZoneSettings.Style zs = kind == Zone.Kind.ICEBERG ? s.icebergZone : s.stopZone;
             long x1 = Math.max(start, timeLeft);
-            long x2 = Math.min(end, timeLeft + timeWidth);
+            long x2 = Math.min(end, rightEdge());
             if (x2 <= x1) return;
             add(solid(argb(zs.rgb, Math.min(100, zs.alphaPct + alphaBoost))), tx(x1), py(high, 3), tx(x2), py(low, -3));
             Color edge = selected ? SELECT : argb(zs.rgb, Math.min(100, Math.max(60, zs.alphaPct * 3)));
-            int w = selected ? 2 : 1;
+            int w = s.zoneLineWidth + (selected ? 1 : 0);
             ZoneSettings.LineKind lk = s.lineFor(side);
             styledLine(edge, x1, x2, high, w, lk);
             styledLine(edge, x1, x2, low, w, lk);
@@ -361,7 +369,7 @@ public class ZonesAddon implements
             shown.clear();
             if (timeWidth <= 0) return;
 
-            long right = timeLeft + timeWidth;
+            long right = rightEdge();
             ZoneSettings s = st.settings;
             long selected = st.store.getSelectedId();
             Color atrColor = argb(s.atrLine.rgb, s.atrLine.alphaPct);
@@ -371,7 +379,7 @@ public class ZonesAddon implements
 
             for (Zone z : st.store.snapshot()) {
                 if (!z.manual && !s.enabled(z.kind)) continue;
-                long end = z.effectiveEndNs(nowNs);
+                long end = z.displayEndNs(right);
                 if (end < timeLeft || z.startNs > right) continue;  // viewport culling
 
                 int low = (int) Math.round(z.lowLevel);
@@ -386,9 +394,9 @@ public class ZonesAddon implements
                     for (double m : mult) {
                         int d = (int) Math.max(1, Math.round(m * z.frozenAtrLevels));
                         String name = (m == Math.rint(m) ? String.valueOf((long) m) : String.valueOf(m)) + " ATR";
-                        styledLine(atrColor, x1, x2, high + d, 1, s.atrLine.line);
+                        styledLine(atrColor, x1, x2, high + d, s.atrLineWidth, s.atrLine.line);
                         label("+" + name, textColor, x2, high + d, RIGHT_OF, 0, fs);
-                        styledLine(atrColor, x1, x2, low - d, 1, s.atrLine.line);
+                        styledLine(atrColor, x1, x2, low - d, s.atrLineWidth, s.atrLine.line);
                         label("-" + name, textColor, x2, low - d, RIGHT_OF, 0, fs);
                     }
                 }
@@ -537,7 +545,7 @@ public class ZonesAddon implements
             for (int i = zs.size() - 1; i >= 0; i--) { // newest on top
                 Zone z = zs.get(i);
                 if (!z.manual && !s.enabled(z.kind)) continue; // hidden zones are not clickable
-                if (t >= z.startNs - tol && t <= z.effectiveEndNs(now) + tol
+                if (t >= z.startNs - tol && t <= z.displayEndNs(rightEdge()) + tol
                         && lvl >= z.lowLevel - 0.5 && lvl <= z.highLevel + 0.5) return z;
             }
             return null;
@@ -545,7 +553,7 @@ public class ZonesAddon implements
 
         private boolean nearRightEdge(Zone z, CanvasMouseEvent e) {
             long now = provider.getCurrentTime();
-            return Math.abs(dataX(e) - z.effectiveEndNs(now)) <= timeWidth * 0.012;
+            return !z.isOpen() && Math.abs(dataX(e) - z.getEndNs()) <= timeWidth * 0.012;
         }
 
         /** The zone the wheel changes: the selected one. */
@@ -574,7 +582,8 @@ public class ZonesAddon implements
             }
             boolean hover = me.getID() != MouseEvent.MOUSE_DRAGGED && me.getClickCount() == 0;
             boolean menu = SwingUtilities.isRightMouseButton(me);
-            if (!(hover || menu)) return MouseModuleScore.NONE.score;
+            boolean press = me.getID() == MouseEvent.MOUSE_PRESSED && SwingUtilities.isLeftMouseButton(me);
+            if (!(hover || menu || press)) return MouseModuleScore.NONE.score;
             return hit(e) != null ? top : MouseModuleScore.NONE.score;
         }
 
@@ -591,6 +600,7 @@ public class ZonesAddon implements
                 return;
             }
             Zone z = hit(e);
+            Log.info("ZonesAddon[" + alias + "]: mouse press, zone hit=" + (z == null ? "none" : z.typeName() + " #" + z.id));
             if (z == null) { store.setSelectedId(-1); return; }
             if (e.sourceEvent.isAltDown()) { store.remove(z.id); return; }
             if (e.sourceEvent.isShiftDown()) { z.setManualEnd((long) dataX(e)); store.touch(); return; }
@@ -636,7 +646,6 @@ public class ZonesAddon implements
             Zone z = new Zone(st.store.nextId(), armedKind, armedSide, true, start, lo, hi, st.atr.current(), 0, 0);
             z.setInitialEnd(Zone.OPEN);        // the dragged zone is open to the right
             st.store.addZone(z, st.settings.autoCut, Math.max(start, provider.getCurrentTime()));
-            st.store.setSelectedId(z.id);
             disarm();
         }
 
@@ -676,9 +685,12 @@ public class ZonesAddon implements
             open.addActionListener(a -> { z.setManualOpen(); store.touch(); });
             JMenuItem del = new JMenuItem("Diese Zone löschen");
             del.addActionListener(a -> store.remove(z.id));
+            JMenuItem desel = new JMenuItem("Auswahl aufheben");
+            desel.addActionListener(a -> store.setSelectedId(-1));
             items.add(cut);
             items.add(open);
             items.add(del);
+            items.add(desel);
             return items;
         }
 

@@ -87,6 +87,9 @@ public final class ZoneSettings {
 
     public boolean showInfoLabel = true;
     public int labelFontSize = 14;
+    /** Border thickness of zones and thickness of ATR lines in pixels. */
+    public int zoneLineWidth = 1;
+    public int atrLineWidth = 1;
 
     /** Colour and opacity per kind (blue = iceberg, pink = stop). The line kind is decided by the side, see below. */
     public Style stopZone = new Style(0xFF4FA3, 22, LineKind.SOLID);
@@ -145,6 +148,8 @@ public final class ZoneSettings {
         s.atrMultipliers = atrMultipliers;
         s.showInfoLabel = showInfoLabel;
         s.labelFontSize = labelFontSize;
+        s.zoneLineWidth = zoneLineWidth;
+        s.atrLineWidth = atrLineWidth;
         s.stopZone = stopZone.copy();
         s.icebergZone = icebergZone.copy();
         s.buyLine = buyLine;
@@ -203,6 +208,8 @@ public final class ZoneSettings {
         p.setProperty("atrMultipliers", atrMultipliers);
         p.setProperty("showInfoLabel", "" + showInfoLabel);
         p.setProperty("labelFontSize", "" + labelFontSize);
+        p.setProperty("zoneLineWidth", "" + zoneLineWidth);
+        p.setProperty("atrLineWidth", "" + atrLineWidth);
         p.setProperty("buyLine", buyLine.name());
         p.setProperty("sellLine", sellLine.name());
         putStyle(p, "stopZone", stopZone);
@@ -240,6 +247,8 @@ public final class ZoneSettings {
         if (m != null && !m.trim().isEmpty()) s.atrMultipliers = m.trim();
         s.showInfoLabel = getBool(p, "showInfoLabel", s.showInfoLabel);
         s.labelFontSize = Math.max(8, Math.min(40, getInt(p, "labelFontSize", s.labelFontSize)));
+        s.zoneLineWidth = Math.max(1, Math.min(8, getInt(p, "zoneLineWidth", s.zoneLineWidth)));
+        s.atrLineWidth = Math.max(1, Math.min(8, getInt(p, "atrLineWidth", s.atrLineWidth)));
         s.buyLine = getEnum(p, "buyLine", LineKind.class, s.buyLine);
         s.sellLine = getEnum(p, "sellLine", LineKind.class, s.sellLine);
         s.stopZone = getStyle(p, "stopZone", s.stopZone);

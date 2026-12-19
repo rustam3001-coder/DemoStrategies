@@ -57,6 +57,8 @@ final class SettingsPanels {
     private final JComboBox<ZoneSettings.LineKind> buyLine = new JComboBox<>(ZoneSettings.LineKind.values());
     private final JComboBox<ZoneSettings.LineKind> sellLine = new JComboBox<>(ZoneSettings.LineKind.values());
     private final JSpinner fontSize = intSpinner(14, 8, 40, 1);
+    private final JSpinner zoneLineWidth = intSpinner(1, 1, 8, 1);
+    private final JSpinner atrLineWidth = intSpinner(1, 1, 8, 1);
     private final JCheckBox enableStops = new JCheckBox("Stops aktiv");
     private final JCheckBox enableIcebergs = new JCheckBox("Icebergs aktiv");
     private final JCheckBox infoLabel = new JCheckBox("Info-Label anzeigen");
@@ -136,6 +138,8 @@ final class SettingsPanels {
         row = 0;
         place(look, infoLabel, 0, row++, 4);
         row = addRow(look, row, "Schriftgröße:", fontSize);
+        row = addRow(look, row, "Rand-Dicke Zonen (px):", zoneLineWidth);
+        row = addRow(look, row, "Dicke ATR-Linien (px):", atrLineWidth);
         place(look, new JLabel("Linie Buy:"), 0, row, 1);
         place(look, buyLine, 1, row++, 2);
         place(look, new JLabel("Linie Sell:"), 0, row, 1);
@@ -203,7 +207,7 @@ final class SettingsPanels {
         // ---- change listeners
         for (JSpinner sp : new JSpinner[] {stopMinValue, iceMinValue, stopSpikeSec, iceSpikeSec,
                 mboRunMinLevels, mboRunGapMs, mboIceMinReloads, mboIceReloadMs, mboIceWindowSec,
-                atrMinutes, atrPeriod, fontSize}) {
+                atrMinutes, atrPeriod, fontSize, zoneLineWidth, atrLineWidth}) {
             sp.addChangeListener(e -> changed());
         }
         for (JTextField tf : new JTextField[] {keyBuyIce, keySellIce, keyBuyStop, keySellStop, atrMultipliers}) {
@@ -255,6 +259,8 @@ final class SettingsPanels {
         n.atrPeriod = num(atrPeriod).intValue();
         n.atrMultipliers = atrMultipliers.getText().trim().isEmpty() ? "1, 2" : atrMultipliers.getText().trim();
         n.labelFontSize = num(fontSize).intValue();
+        n.zoneLineWidth = num(zoneLineWidth).intValue();
+        n.atrLineWidth = num(atrLineWidth).intValue();
         n.showInfoLabel = infoLabel.isSelected();
         n.buyLine = (ZoneSettings.LineKind) buyLine.getSelectedItem();
         n.sellLine = (ZoneSettings.LineKind) sellLine.getSelectedItem();
@@ -290,6 +296,8 @@ final class SettingsPanels {
         atrPeriod.setValue(Integer.valueOf(s.atrPeriod));
         atrMultipliers.setText(s.atrMultipliers);
         fontSize.setValue(Integer.valueOf(s.labelFontSize));
+        zoneLineWidth.setValue(Integer.valueOf(s.zoneLineWidth));
+        atrLineWidth.setValue(Integer.valueOf(s.atrLineWidth));
         infoLabel.setSelected(s.showInfoLabel);
         buyLine.setSelectedItem(s.buyLine);
         sellLine.setSelectedItem(s.sellLine);

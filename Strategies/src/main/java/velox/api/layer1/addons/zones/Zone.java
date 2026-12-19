@@ -51,6 +51,9 @@ public final class Zone {
     /** Stored end (OPEN = Long.MAX_VALUE). */
     public long getEndNs() { return endNs; }
 
+    /** Where the zone is DRAWN: an open zone reaches the right edge of the chart, a fixed one ends at its end. */
+    public long displayEndNs(long rightEdgeNs) { return endNs == OPEN ? Math.max(startNs, rightEdgeNs) : endNs; }
+
     public long effectiveEndNs(long nowNs) { return endNs == OPEN ? Math.max(startNs, nowNs) : endNs; }
 
     /** Initial right edge of a new zone (no manual flag). */
